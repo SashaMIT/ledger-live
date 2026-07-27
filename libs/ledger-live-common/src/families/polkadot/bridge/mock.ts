@@ -1,7 +1,11 @@
 // TODO: update path by moving mockHelpers to ledger-wallet-framework
 
-import { setPolkadotPreloadData } from "@ledgerhq/coin-polkadot/bridge/state";
 import { POLKADOT_NULL_ADDRESS } from "@ledgerhq/coin-polkadot/constants";
+import {
+  hydrateMinimumBondBalance,
+  hydrateStakingProgress,
+  hydrateValidators,
+} from "@ledgerhq/coin-polkadot/network";
 import { assignFromAccountRaw, assignToAccountRaw } from "@ledgerhq/coin-polkadot/serialization";
 import type {
   PolkadotAccount, PolkadotPreloadData,
@@ -221,11 +225,16 @@ const mockPreloadData: PolkadotPreloadData = {
 };
 
 // The mock bridge keeps preload/hydrate to seed deterministic staking data for
-// mocked E2E tests (the real coin-polkadot bridge fetches this on demand).
+// mocked E2E tests, hydrating the network-layer LRU caches the on-demand path
+// reads from (same mechanism as coin-tron's hydrateSuperRepresentatives).
 const preload = () => Promise.resolve(mockPreloadData);
 const hydrate = (data: unknown) => {
   if (!data || typeof data !== "object") return;
-  setPolkadotPreloadData(data as PolkadotPreloadData);
+  const preloaded = data as PolkadotPreloadData;
+  if (Array.isArray(preloaded.validators)) hydrateValidators(preloaded.validators);
+  if (preloaded.staking) hydrateStakingProgress(preloaded.staking);
+  const minimumBondBalance = new BigNumber(preloaded.minimumBondBalance);
+  if (!minimumBondBalance.isNaN()) hydrateMinimumBondBalance(minimumBondBalance);
 };
 
 const currencyBridge: CurrencyBridge = {
