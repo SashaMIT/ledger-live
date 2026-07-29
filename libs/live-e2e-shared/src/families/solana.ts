@@ -34,7 +34,7 @@ export const sendSolana = withDeviceController(
 
       if (process.env.SPECULOS_DEVICE !== Device.LNS.name) {
         const recipientAddress =
-          tx.accountToCredit.address ?? tx.accountToCredit.parentAccount?.address;
+          tx.accountToCredit.parentAccount?.address ?? tx.accountToCredit.address;
         if (!recipientAddress) {
           throw new Error("Recipient address is not set");
         }

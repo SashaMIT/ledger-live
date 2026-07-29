@@ -48,11 +48,9 @@ export const beforeAllFunction = async (
             async (userdataPath?: string) => {
               await liveDataCommand(transaction.accountToCredit)(userdataPath);
               parentAccountToCredit.address = await getAccountAddress(parentAccountToCredit);
-              if (!transaction.accountToCredit.address) {
-                transaction.accountToCredit.address = await getAccountAddress(
-                  transaction.accountToCredit,
-                );
-              }
+              transaction.accountToCredit.address = await getAccountAddress(
+                transaction.accountToCredit,
+              );
               transaction.recipientAddress = transaction.accountToCredit.address;
             },
           ]
