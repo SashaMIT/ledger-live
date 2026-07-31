@@ -3,6 +3,28 @@ import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
 import { setTeamOwner } from "../../helpers/allure/allure-helper";
 import { BST_SEND_CURRENCIES, beforeAllFunction, SendTestOptions } from "./send";
 
+const beforeAllTokenFunction = async (transaction: TransactionType, options?: SendTestOptions) => {
+  await app.init({
+    speculosApp: transaction.accountToDebit.currency.speculosApp,
+    ...(options?.userdata !== undefined ? { userdata: options.userdata } : {}),
+    featureFlags: {
+      ...options?.featureFlags,
+    },
+    cliCommands: [
+      async (userdataPath?: string) => {
+        await liveDataWithAddressCommand(
+          transaction.accountToDebit,
+          options?.liveDataOptions,
+        )(userdataPath);
+        transaction.accountToCredit.address = await getAccountAddress(transaction.accountToCredit);
+        transaction.recipientAddress = transaction.accountToCredit.address;
+      },
+    ],
+  });
+
+  await app.mainNavigation.waitForWallet40Ready();
+};
+
 export function runNewSendFlowTokenTest(
   transaction: TransactionType,
   tmsLinks: string[],
@@ -14,7 +36,7 @@ export function runNewSendFlowTokenTest(
   tags.forEach(tag => $Tag(tag));
   describe("New Send Flow - Token Send", () => {
     beforeAll(async () => {
-      await beforeAllFunction(transaction, options);
+      await beforeAllTokenFunction(transaction, options);
     });
 
     it(`Send ${transaction.amount} ${transaction.accountToDebit.currency.ticker} from ${transaction.accountToDebit.accountName} to ${transaction.accountToCredit.accountName}`, async () => {
