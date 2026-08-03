@@ -16,9 +16,7 @@ const beforeAllTokenFunction = async (transaction: TransactionType, options?: Se
           transaction.accountToDebit,
           options?.liveDataOptions,
         )(userdataPath);
-        transaction.accountToCredit.address ??= await getAccountAddress(
-          transaction.accountToCredit,
-        );
+        transaction.accountToCredit.address = await getAccountAddress(transaction.accountToCredit);
         transaction.recipientAddress = transaction.accountToCredit.address;
       },
     ],
