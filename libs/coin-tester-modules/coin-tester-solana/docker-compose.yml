@@ -27,3 +27,7 @@ services:
         --account 3iQL8BFS2vE7mww4ehAqQHAsbmRNCrPxizWAT2Zfyr9y /ledger/virtual.json
         --account XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB /ledger/tslax.json
         --reset
+
+networks:
+  default:
+    internal: true

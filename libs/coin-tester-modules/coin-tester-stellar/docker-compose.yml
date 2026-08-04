@@ -27,3 +27,7 @@ services:
       retries: 60
     ports:
       - "8000:8000"
+
+networks:
+  default:
+    internal: true

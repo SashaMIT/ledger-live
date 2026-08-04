@@ -1,21 +1,16 @@
 import chalk from "chalk";
 import * as compose from "docker-compose";
+import { COIN_TESTER_EVM_MNEMONIC } from "./signer";
 
-export const spawnAnvil = async (
-  rpc: string,
-  seed: string,
-  forkBlockNumber?: number,
-): Promise<void> => {
+export const spawnAnvil = async (chain: string): Promise<void> => {
   console.log("Starting anvil...");
   await compose.upOne("anvil", {
     cwd: __dirname,
     log: Boolean(process.env.DEBUG),
     env: {
       ...process.env,
-      RPC: rpc,
-      SEED: seed,
-      FORK_BLOCK_OPT:
-        typeof forkBlockNumber === "number" ? `--fork-block-number ${forkBlockNumber}` : "",
+      CHAIN: chain,
+      SEED: COIN_TESTER_EVM_MNEMONIC,
     },
     commandOptions: ["--wait"],
   });

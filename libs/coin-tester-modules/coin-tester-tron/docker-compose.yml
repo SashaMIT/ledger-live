@@ -13,3 +13,7 @@ services:
       retries: 30
     ports:
       - "9090:9090"
+
+networks:
+  default:
+    internal: true

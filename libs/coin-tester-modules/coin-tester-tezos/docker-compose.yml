@@ -13,3 +13,7 @@ services:
       retries: 30
     ports:
       - "20000:20000"
+
+networks:
+  default:
+    internal: true
