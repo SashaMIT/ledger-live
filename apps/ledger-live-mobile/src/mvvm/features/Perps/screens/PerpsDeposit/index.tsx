@@ -5,6 +5,7 @@ import { useStyleSheet } from "@ledgerhq/lumen-ui-rnative/styles";
 import { useTranslation } from "~/context/Locale";
 import { AmountKeypad } from "./components/AmountKeypad";
 import { DepositAccountSelector } from "./components/DepositAccountSelector";
+import { PerpsReview } from "./components/PerpsReview";
 import { RatioPicker } from "./components/RatioPicker";
 import type { PerpsDepositViewModel } from "./usePerpsDepositViewModel";
 
@@ -55,6 +56,9 @@ export function PerpsDepositView({
   missingAccount,
   pickDepositAccount,
   handleReview,
+  isReviewOpen,
+  reviewParams,
+  closeReview,
 }: Readonly<PerpsDepositViewModel>) {
   const { t } = useTranslation();
   const styles = useStyleSheet(
@@ -128,6 +132,10 @@ export function PerpsDepositView({
           {t("perpsDeposit.review")}
         </Button>
       </Box>
+
+      {reviewParams ? (
+        <PerpsReview {...reviewParams} isOpen={isReviewOpen} onClose={closeReview} />
+      ) : null}
     </SafeAreaView>
   );
 }
