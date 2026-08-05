@@ -5,7 +5,12 @@ import { accountNameWithDefaultSelector } from "@ledgerhq/live-wallet/store";
 import { getAccountCurrency } from "@ledgerhq/live-common/account/index";
 import { formatCurrencyUnit, valueFromUnit } from "@ledgerhq/live-common/currencies/index";
 import { PERPS_UI_USE_CASE } from "@ledgerhq/live-common/wallet-api/ModularDrawer/uiUseCase";
-import { useCalculateCountervalueCallback } from "@ledgerhq/live-countervalues-react";
+import {
+  useCalculateCountervalueCallback,
+  useCountervaluesState,
+} from "@ledgerhq/live-countervalues-react";
+import { calculate } from "@ledgerhq/live-countervalues/logic";
+import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
 import { useSelector } from "~/context/hooks";
 import { counterValueCurrencySelector, localeSelector } from "~/reducers/settings";
 import { walletSelector } from "~/reducers/wallet";
@@ -19,7 +24,7 @@ import {
 } from "../../constants/depositFunding";
 import type { PerpsReviewParams } from "./components/PerpsReview";
 import { AMOUNT_MAX_INTEGER_DIGITS, applyAmountKey, toAmountText } from "./utils/amountKeys";
-import { toFundingAmount } from "./utils/toFundingAmount";
+import { toAmountValue } from "./utils/toAmountValue";
 import { validateDepositFlow } from "./utils/validateDepositFlow";
 
 type NavigationProps = RootComposite<
@@ -95,6 +100,21 @@ export function usePerpsDepositViewModel({ route }: NavigationProps): PerpsDepos
   );
 
   const calculateCountervalue = useCalculateCountervalueCallback({ to: counterValueCurrency });
+  const countervaluesState = useCountervaluesState();
+
+  /** Prices the typed amount back into `currency`, in its smallest unit. */
+  const toCurrencyAmount = useCallback(
+    (currency: CryptoOrTokenCurrency) =>
+      new BigNumber(
+        calculate(countervaluesState, {
+          from: currency,
+          to: counterValueCurrency,
+          value: new BigNumber(depositAmount).shiftedBy(counterValueUnit.magnitude).toNumber(),
+          reverse: true,
+        }) ?? 0,
+      ),
+    [counterValueCurrency, counterValueUnit.magnitude, countervaluesState, depositAmount],
+  );
 
   const receiverAccountName = useMemo(
     () => accountNameWithDefaultSelector(walletState, receiverAccount),
@@ -175,16 +195,22 @@ export function usePerpsDepositViewModel({ route }: NavigationProps): PerpsDepos
       depositAccount,
       receiverAccount,
       amountSent: {
-        value: toFundingAmount({
-          counterValueAmount: depositAmount,
-          maxCounterValueAmount: maxAmount,
-          spendableBalance: depositAccount.spendableBalance,
-          magnitude: depositCurrency.units[0].magnitude,
-        }),
+        value: toAmountValue(
+          toCurrencyAmount(depositCurrency),
+          depositCurrency.units[0].magnitude,
+          depositAccount.spendableBalance,
+        ),
         currencyId: depositCurrency.id,
       },
+      amountReceived: {
+        value: toAmountValue(
+          toCurrencyAmount(receiverCurrency),
+          receiverCurrency.units[0].magnitude,
+        ),
+        currencyId: receiverCurrency.id,
+      },
     };
-  }, [depositAccount, depositAmount, depositCurrency, maxAmount, receiverAccount]);
+  }, [depositAccount, depositCurrency, receiverAccount, receiverCurrency, toCurrencyAmount]);
 
   const handleReview = useCallback(() => {
     if (!canReview) return;
