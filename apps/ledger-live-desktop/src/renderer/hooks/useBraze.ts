@@ -8,7 +8,9 @@ import { useCallback, useEffect, useRef } from "react";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
 
 import { userIdSelector } from "@domain/entity-client-identity";
+import { useFeature } from "@features/platform-feature-flags";
 import { getBrazeConfig } from "~/braze-setup";
+import { resolveDesktopBrazeUserId, shouldPersistAnonymousBrazeId } from "../braze/brazeIdentity";
 import {
   ActionContentCard,
   ContentCard as LedgerContentCard,
@@ -124,14 +126,19 @@ export function useBraze() {
   const devMode = useSelector(developerModeSelector);
   const contentCardsDissmissed = useSelector(dismissedContentCardsSelector);
   const isTrackedUser = useSelector(trackingEnabledSelector);
+  const brazeOptOutIdentityCleanup = useFeature("brazeOptOutIdentityCleanup");
   const anonymousBrazeId = useRef(useSelector(anonymousBrazeIdSelector));
   const userId = useSelector(userIdSelector);
+  const brazeOptOutIdentityCleanupEnabled = brazeOptOutIdentityCleanup?.enabled ?? false;
 
   const initBraze = useCallback(async () => {
     const brazeConfig = getBrazeConfig();
     const isPlaywright = !!getEnv("PLAYWRIGHT_RUN");
 
-    if (!anonymousBrazeId.current) {
+    if (
+      shouldPersistAnonymousBrazeId(brazeOptOutIdentityCleanupEnabled) &&
+      !anonymousBrazeId.current
+    ) {
       anonymousBrazeId.current = generateAnonymousId();
       dispatch(setAnonymousBrazeId(anonymousBrazeId.current));
     }
@@ -154,7 +161,15 @@ export function useBraze() {
       return;
     }
 
-    braze.changeUser(isTrackedUser ? userId.exportUserIdForBraze() : anonymousBrazeId.current);
+    const changeUserId = resolveDesktopBrazeUserId({
+      isTrackedUser,
+      userId,
+      anonymousBrazeId: anonymousBrazeId.current,
+      brazeOptOutIdentityCleanup: brazeOptOutIdentityCleanupEnabled,
+    });
+    if (changeUserId) {
+      braze.changeUser(changeUserId);
+    }
 
     braze.requestContentCardsRefresh();
 
@@ -214,7 +229,15 @@ export function useBraze() {
 
     braze.automaticallyShowInAppMessages();
     braze.openSession();
-  }, [dispatch, devMode, isTrackedUser, contentCardsDissmissed, anonymousBrazeId, userId]);
+  }, [
+    dispatch,
+    devMode,
+    isTrackedUser,
+    brazeOptOutIdentityCleanupEnabled,
+    contentCardsDissmissed,
+    anonymousBrazeId,
+    userId,
+  ]);
 
   useEffect(() => {
     initBraze();
