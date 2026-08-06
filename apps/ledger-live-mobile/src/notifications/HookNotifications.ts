@@ -18,7 +18,7 @@ const HookNotifications = () => {
     start(isTrackedUser, userId, {
       brazeOptOutIdentityCleanup: brazeOptOutIdentityCleanup?.enabled ?? false,
     });
-    updateUserPreferences(notifications);
+    updateUserPreferences(notifications, isTrackedUser);
   }, [
     notificationsStarted,
     notifications,
