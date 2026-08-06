@@ -15,9 +15,11 @@ jest.mock("@ledgerhq/live-countervalues-react", () => ({
   useCountervaluesState: () => ({}),
 }));
 
+/** Atomic units of the funding currency bought by one minor unit of the counter value. */
+let mockRate = 1;
 jest.mock("@ledgerhq/live-countervalues/logic", () => ({
   ...jest.requireActual("@ledgerhq/live-countervalues/logic"),
-  calculate: (_state: unknown, { value }: { value: number }) => value,
+  calculate: (_state: unknown, { value }: { value: number }) => value * mockRate,
 }));
 
 function createAccount(id: string, currencyId: string, spendableBalance: number): AccountLike {
@@ -52,7 +54,10 @@ function typeAmount(pressAmountKey: (key: string) => void, amount: string) {
 }
 
 describe("usePerpsDepositViewModel", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRate = 1;
+  });
 
   it("starts with an empty amount and no funding account", () => {
     const { props } = createProps();
@@ -122,8 +127,26 @@ describe("usePerpsDepositViewModel", () => {
     expect(result.current.depositCurrencyTicker).toBe("ETH");
     expect(result.current.depositAccountName).not.toBeNull();
 
+    // Picking a new funding account clears the amount, which was priced against the old one.
     expect(result.current.amountText).toBe("");
     expect(result.current.maxAmount).toBe(100);
+  });
+
+  it("prices the typed amount into the funding currency", () => {
+    // $1 buys 0.001 ETH.
+    mockRate = 1e13;
+    const { props } = createProps();
+    const { result } = renderHook(() => usePerpsDepositViewModel(props));
+
+    typeAmount(result.current.pressAmountKey, "20");
+    // Without a funding account there is no currency to price the amount into.
+    expect(result.current.formattedDepositAmount).toBe("0");
+
+    act(() => result.current.pickDepositAccount());
+    selectFundingAccount();
+    typeAmount(result.current.pressAmountKey, "20");
+
+    expect(result.current.formattedDepositAmount).toBe("0.02");
   });
 
   it("flags amounts above the funding balance", () => {

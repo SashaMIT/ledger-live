@@ -3,7 +3,7 @@ import BigNumber from "bignumber.js";
 import type { AccountLike } from "@ledgerhq/types-live";
 import { accountNameWithDefaultSelector } from "@ledgerhq/live-wallet/store";
 import { getAccountCurrency } from "@ledgerhq/live-common/account/index";
-import { formatCurrencyUnit, valueFromUnit } from "@ledgerhq/live-common/currencies/index";
+import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import { PERPS_UI_USE_CASE } from "@ledgerhq/live-common/wallet-api/ModularDrawer/uiUseCase";
 import {
   useCalculateCountervalueCallback,
@@ -157,15 +157,14 @@ export function usePerpsDepositViewModel({ route }: NavigationProps): PerpsDepos
     [maxAmount, setDepositAmount],
   );
 
-  const formattedDepositAmount = useMemo(
-    () =>
-      formatCurrencyUnit(
-        counterValueUnit,
-        valueFromUnit(new BigNumber(depositAmount), counterValueUnit),
-        { showCode: false, locale },
-      ),
-    [counterValueUnit, depositAmount, locale],
-  );
+  const formattedDepositAmount = useMemo(() => {
+    // No funding account yet means no currency to price the amount into.
+    if (!depositCurrency) return "0";
+    return formatCurrencyUnit(depositCurrency.units[0], toCurrencyAmount(depositCurrency), {
+      showCode: false,
+      locale,
+    });
+  }, [depositCurrency, locale, toCurrencyAmount]);
 
   const submitError = useMemo(
     () => validateDepositFlow({ amount: depositAmount, maxAmount }),
@@ -183,10 +182,10 @@ export function usePerpsDepositViewModel({ route }: NavigationProps): PerpsDepos
       uiUseCase: PERPS_UI_USE_CASE.fund,
       onAccountSelected: account => {
         setDepositAccount(account);
-        setAmountText("");
+        setDepositAmount(0);
       },
     });
-  }, [openDrawer]);
+  }, [openDrawer, setDepositAmount]);
 
   const reviewParams = useMemo<PerpsReviewParams | null>(() => {
     if (!depositAccount || !depositCurrency) return null;

@@ -9,7 +9,7 @@ import {
 } from "@ledgerhq/live-countervalues-react";
 import { calculate } from "@ledgerhq/live-countervalues/logic";
 import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
-import { formatCurrencyUnit, valueFromUnit } from "@ledgerhq/live-common/currencies/index";
+import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import type { PerpsDepositUiParams } from "@ledgerhq/live-common/wallet-api/Perps/server";
 import { PERPS_UI_USE_CASE } from "@ledgerhq/live-common/wallet-api/ModularDrawer/uiUseCase";
 import { useSelector } from "LLD/hooks/redux";
@@ -39,6 +39,7 @@ export type PerpsDepositViewModel = Readonly<{
   depositAmount: number;
   formattedDepositAmount: string;
   counterValueCode: string;
+  maxDecimalLength: number;
   changeDepositAmount: (formattedValue: string) => void;
   setDepositAmount: (amount: number) => void;
   depositCurrencyTicker: string;
@@ -67,12 +68,23 @@ export function usePerpsDepositViewModel(
   const [depositAccount, setDepositAccount] = useState<AccountLike | undefined>(
     data.draft?.depositAccount,
   );
-  const [depositAmount, setDepositAmount] = useState(data.draft?.depositAmount ?? 0);
+  const [depositAmount, setAmount] = useState(data.draft?.depositAmount ?? 0);
+
+  const counterValueUnit = counterValueCurrency.units[0];
+  const maxDecimalLength = Math.max(0, counterValueUnit.magnitude);
+
+  const setDepositAmount = useCallback(
+    (amount: number) =>
+      setAmount(
+        new BigNumber(amount).decimalPlaces(maxDecimalLength, BigNumber.ROUND_DOWN).toNumber(),
+      ),
+    [maxDecimalLength],
+  );
 
   useEffect(() => {
     setDepositAccount(data.draft?.depositAccount);
     setDepositAmount(data.draft?.depositAmount ?? 0);
-  }, [data]);
+  }, [data, setDepositAmount]);
 
   const receiverAccount = data.receiverAccount;
   const receiverCurrency = useMemo(() => getAccountCurrency(receiverAccount), [receiverAccount]);
@@ -81,7 +93,6 @@ export function usePerpsDepositViewModel(
     [depositAccount],
   );
 
-  const counterValueUnit = counterValueCurrency.units[0];
   const calculateCountervalue = useCalculateCountervalueCallback({ to: counterValueCurrency });
   const countervaluesState = useCountervaluesState();
 
@@ -136,15 +147,14 @@ export function usePerpsDepositViewModel(
 
   const selectMax = useCallback(() => setDepositAmount(maxAmount), [maxAmount]);
 
-  const formattedDepositAmount = useMemo(
-    () =>
-      formatCurrencyUnit(
-        counterValueUnit,
-        valueFromUnit(new BigNumber(depositAmount), counterValueUnit),
-        { showCode: false, locale },
-      ),
-    [counterValueUnit, depositAmount, locale],
-  );
+  const formattedDepositAmount = useMemo(() => {
+    // No funding account yet means no currency to price the amount into.
+    if (!depositCurrency) return "0";
+    return formatCurrencyUnit(depositCurrency.units[0], toCurrencyAmount(depositCurrency), {
+      showCode: false,
+      locale,
+    });
+  }, [depositCurrency, locale, toCurrencyAmount]);
 
   const submitError = useMemo(
     () => validateDepositFlow({ amount: depositAmount, maxAmount }),
@@ -155,10 +165,13 @@ export function usePerpsDepositViewModel(
   const missingAccount = !depositAccount && depositAmount > 0;
   const canReview = depositAmount > 0 && Boolean(depositAccount) && submitError === null;
 
-  const changeDepositAmount = useCallback((formattedValue: string) => {
-    const parsed = Number(formattedValue.replace(/[^0-9.]/g, ""));
-    setDepositAmount(Number.isFinite(parsed) ? parsed : 0);
-  }, []);
+  const changeDepositAmount = useCallback(
+    (formattedValue: string) => {
+      const parsed = Number(formattedValue.replace(/[^0-9.]/g, ""));
+      setDepositAmount(Number.isFinite(parsed) ? parsed : 0);
+    },
+    [setDepositAmount],
+  );
 
   const pickDepositAccount = useCallback(() => {
     void openAssetAndAccountPromise({
@@ -170,7 +183,7 @@ export function usePerpsDepositViewModel(
         setDepositAmount(0);
       })
       .catch(() => undefined);
-  }, [openAssetAndAccountPromise]);
+  }, [openAssetAndAccountPromise, setDepositAmount]);
 
   const handleReview = useCallback(() => {
     if (!canReview || !depositAccount || !depositCurrency) return;
@@ -214,6 +227,7 @@ export function usePerpsDepositViewModel(
     depositAmount,
     formattedDepositAmount,
     counterValueCode: counterValueUnit.code,
+    maxDecimalLength,
     changeDepositAmount,
     setDepositAmount,
     depositCurrencyTicker: depositCurrency?.ticker ?? PERPS_DEPOSIT_DEFAULT_FUNDING_TICKER,

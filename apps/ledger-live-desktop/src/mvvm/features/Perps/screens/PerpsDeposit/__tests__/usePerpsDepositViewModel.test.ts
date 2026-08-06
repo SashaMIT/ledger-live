@@ -24,9 +24,11 @@ jest.mock("@ledgerhq/live-countervalues-react", () => ({
   useCountervaluesState: () => ({}),
 }));
 
+/** Atomic units of the funding currency bought by one minor unit of the counter value. */
+let mockRate = 1;
 jest.mock("@ledgerhq/live-countervalues/logic", () => ({
   ...jest.requireActual("@ledgerhq/live-countervalues/logic"),
-  calculate: (_state: unknown, { value }: { value: number }) => value,
+  calculate: (_state: unknown, { value }: { value: number }) => value * mockRate,
 }));
 
 function createAccount(id: string, currencyId: string, spendableBalance: number): AccountLike {
@@ -59,6 +61,7 @@ async function pickFundingAccount(result: { current: { pickDepositAccount: () =>
 describe("usePerpsDepositViewModel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRate = 1;
     mockOpenAssetAndAccount.mockResolvedValue({ account: fundingAccount });
   });
 
@@ -93,6 +96,18 @@ describe("usePerpsDepositViewModel", () => {
     expect(result.current.depositAmount).toBe(12.5);
   });
 
+  it("keeps no more decimals than the counter value currency has", async () => {
+    const { result } = renderViewModel();
+
+    act(() => result.current.changeDepositAmount("12.3456"));
+    expect(result.current.depositAmount).toBe(12.34);
+
+    await pickFundingAccount(result);
+    act(() => result.current.setDepositAmount(99.999));
+
+    expect(result.current.depositAmount).toBe(99.99);
+  });
+
   it("adopts the funding account picked in the asset drawer", async () => {
     const { result } = renderViewModel();
 
@@ -108,6 +123,22 @@ describe("usePerpsDepositViewModel", () => {
     // Picking a new funding account clears the amount, which was priced against the old one.
     expect(result.current.depositAmount).toBe(0);
     expect(result.current.maxAmount).toBe(100);
+  });
+
+  it("prices the typed amount into the funding currency", () => {
+    // $1 buys 0.001 ETH.
+    mockRate = 1e13;
+    const withoutFundingAccount = renderViewModel();
+
+    act(() => withoutFundingAccount.result.current.changeDepositAmount("20"));
+
+    expect(withoutFundingAccount.result.current.formattedDepositAmount).toBe("0");
+
+    const { result } = renderViewModel({
+      draft: { depositAccount: fundingAccount, depositAmount: 20 },
+    });
+
+    expect(result.current.formattedDepositAmount).toBe("0.02");
   });
 
   it("flags amounts above the funding balance", async () => {

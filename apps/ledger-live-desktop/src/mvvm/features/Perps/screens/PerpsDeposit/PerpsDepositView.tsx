@@ -17,6 +17,7 @@ export function PerpsDepositView({
   depositAmount,
   formattedDepositAmount,
   counterValueCode,
+  maxDecimalLength,
   changeDepositAmount,
   setDepositAmount,
   depositCurrencyTicker,
@@ -47,6 +48,7 @@ export function PerpsDepositView({
           onChange={event => changeDepositAmount(event.target.value)}
           currencyText={counterValueCode}
           maxIntegerLength={8}
+          maxDecimalLength={maxDecimalLength}
           aria-invalid={submitError?.isVisible ?? false}
           data-testid="perps-deposit-amount-input"
         />
