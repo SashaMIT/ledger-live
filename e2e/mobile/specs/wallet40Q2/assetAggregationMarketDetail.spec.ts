@@ -1,4 +1,5 @@
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import { COLD_START_DRAWER_TIMEOUT } from "../../utils/timeouts";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
 import { setTeamOwner } from "../../helpers/allure/allure-helper";
 import { FF_LWM_WALLET_40_Q2 } from "../../utils/featureFlagUtils";
@@ -96,7 +97,7 @@ describe("Asset aggregation", () => {
       userdata: WALLET_40_STABLECOINS_FIXTURE,
       featureFlags: ASSET_AGGREGATION_FEATURE_FLAGS,
     });
-    await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible(10_000);
+    await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible();
     await app.mainNavigation.waitForWallet40Ready();
     await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible();
   });

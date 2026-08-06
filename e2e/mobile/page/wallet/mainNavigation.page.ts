@@ -1,5 +1,6 @@
 import { element, by } from "detox";
 import { Step } from "jest-allure2-reporter/api";
+import { TIMEOUT } from "../../utils/timeouts";
 import { openDeeplink } from "../../helpers/commonHelpers";
 import { isMyWalletEnabled } from "../../utils/initUtil";
 
@@ -39,7 +40,7 @@ export default class MainNavigationPage {
   // =====================
 
   @Step("Wait for Wallet 4.0 navigation to be ready")
-  async waitForWallet40Ready(timeout = 60000) {
+  async waitForWallet40Ready(timeout = TIMEOUT.l) {
     await waitForElementById(this.topBarDiscoverId, timeout);
   }
 
@@ -168,7 +169,7 @@ export default class MainNavigationPage {
   // =====================
 
   @Step("Open Portfolio via deeplink (W40)")
-  async openPortfolioViaDeeplink(timeout = 60000) {
+  async openPortfolioViaDeeplink(timeout = TIMEOUT.l) {
     await openDeeplink("portfolio");
     await this.waitForWallet40Ready(timeout);
   }

@@ -1,4 +1,5 @@
 import { Step } from "jest-allure2-reporter/api";
+import { TIMEOUT } from "../../utils/timeouts";
 import { AccountType, getParentAccountName } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { BuySell, Fiat } from "@ledgerhq/live-e2e-shared/models/BuySell";
 import { BuySellProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
@@ -36,12 +37,12 @@ export default class BuySellPage {
   @Step("Open page via deeplink")
   async openViaDeeplink(page: "Buy" | "Sell") {
     await openDeeplink(page.toLowerCase());
-    await waitForElementById(app.common.walletApiWebview, 60000, { checkVisibility: false });
+    await waitForElementById(app.common.walletApiWebview, TIMEOUT.l, { checkVisibility: false });
   }
 
   @Step("Expect Buy screen to be visible")
   async expectBuyScreenToBeVisible() {
-    await waitWebElementByTestId(this.cryptoCurrencySelector);
+    await waitWebElementByTestId(this.cryptoCurrencySelector, { timeout: TIMEOUT.m });
     await detoxExpect(getWebElementsByIdAndText("", "You will pay")).toExist();
     await detoxExpect(getWebElementByTestId(this.amountInputSectionId())).toExist();
     await detoxExpect(getWebElementByTestId(this.buyQuickAmountButtonId("400"))).toExist();
@@ -52,7 +53,7 @@ export default class BuySellPage {
 
   @Step("Expect Sell screen to be visible")
   async expectSellScreenToBeVisible() {
-    await waitWebElementByTestId(this.cryptoCurrencySelector);
+    await waitWebElementByTestId(this.cryptoCurrencySelector, { timeout: TIMEOUT.m });
     await detoxExpect(getWebElementsByIdAndText("", "You will sell")).toExist();
     await detoxExpect(getWebElementByTestId(this.amountInputSectionId())).toExist();
     await detoxExpect(getWebElementByTestId(this.sellPercentageButtonId("25%"))).toExist();
@@ -145,7 +146,7 @@ export default class BuySellPage {
   async getAvailableProviders(): Promise<string[]> {
     await waitWebElementByTestId(this.providersList);
     const expandButton = await waitWebElementByTestId(this.expandButtonId, {
-      timeout: 2000,
+      timeout: TIMEOUT.s,
       throwOnTimeout: false,
     });
     if (expandButton) {
@@ -172,7 +173,7 @@ export default class BuySellPage {
   async selectProvider(provider: string) {
     await waitWebElementByTestId(this.providersList);
     const expandButton = await waitWebElementByTestId(this.expandButtonId, {
-      timeout: 2000,
+      timeout: TIMEOUT.s,
       throwOnTimeout: false,
     });
     if (expandButton) {
@@ -208,7 +209,7 @@ export default class BuySellPage {
       );
     }
     for (const errorSelector of ERROR_MODAL_SELECTORS) {
-      await checkForErrorElement(errorSelector, 1000);
+      await checkForErrorElement(errorSelector, TIMEOUT.xs);
     }
   }
 

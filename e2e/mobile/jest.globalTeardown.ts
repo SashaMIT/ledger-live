@@ -28,6 +28,11 @@ import { Subject } from "rxjs";
 import { NativeElementHelpers } from "./helpers/elementHelpers";
 import { sanitizeError } from "@ledgerhq/live-e2e-shared/index";
 import { withTimeout } from "./utils/withTimeout";
+import {
+  GLOBAL_CLEANUP_TIMEOUT,
+  GLOBAL_TEARDOWN_APP_READY_TIMEOUT,
+  GLOBAL_TEARDOWN_TIMEOUT,
+} from "./utils/timeouts";
 
 const ARTIFACT_ENV_PATH = path.resolve("artifacts/environment.properties");
 const USERDATA_DIR = path.resolve(__dirname, "userdata");
@@ -50,7 +55,10 @@ export default async () => {
       await launchApp({ newInstance: true });
       await setFeatureFlags(getMergedFeatureFlags());
       await loadConfig("1AccountBTC1AccountETHReadOnlyFalse", true);
-      await NativeElementHelpers.waitForElementById("topbar-settings", 120_000);
+      await NativeElementHelpers.waitForElementById(
+        "topbar-settings",
+        GLOBAL_TEARDOWN_APP_READY_TIMEOUT,
+      );
     } catch (err) {
       log.warn("Error starting the app in CI global teardown:", sanitizeError(err));
     }
@@ -63,7 +71,7 @@ export default async () => {
     }
     try {
       closeBridge();
-      await withTimeout(cleanupDetox(), 30_000, "cleanupDetox");
+      await withTimeout(cleanupDetox(), GLOBAL_CLEANUP_TIMEOUT, "cleanupDetox");
     } catch (cleanupErr) {
       log.warn("Error during cleanup in CI global teardown:", sanitizeError(cleanupErr));
     }
@@ -77,7 +85,7 @@ export default async () => {
 
   // default Detox teardown with timeout protection to prevent CI hangs from proper-lockfile issues.
   // Surface real failures (orphaned simulators, broken cleanup) instead of swallowing them.
-  await withTimeout(globalTeardown(), 60_000, "globalTeardown", { rethrow: true });
+  await withTimeout(globalTeardown(), GLOBAL_TEARDOWN_TIMEOUT, "globalTeardown", { rethrow: true });
 
   // parallel file cleanups and force close any lingering connections
   await Promise.all([cleanupUserdata(), forceGarbageCollection()]);

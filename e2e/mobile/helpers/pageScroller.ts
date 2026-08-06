@@ -1,10 +1,10 @@
 import { element, by, waitFor } from "detox";
 import { Direction, NativeElement, NativeMatcher } from "detox/detox";
 import { delay, isAndroid } from "./commonHelpers";
+import { INTERVAL, TIMEOUT } from "../utils/timeouts";
 
 const MAX_ATTEMPTS_PER_DIRECTION = 10;
 const SCROLL_STALL_THRESHOLD = 7;
-const ANDROID_SCROLL_DELAY = 500;
 
 export class PageScroller {
   async performScroll(
@@ -12,7 +12,7 @@ export class PageScroller {
     scrollViewId?: string | RegExp,
     pixels = 300,
     initialDirection: Direction = "down",
-    timeout = ANDROID_SCROLL_DELAY,
+    timeout = TIMEOUT.xxs,
     visibilityPercentage?: number,
   ): Promise<void> {
     if (await this.isVisible(matcher, timeout, visibilityPercentage)) {
@@ -83,7 +83,7 @@ export class PageScroller {
   ): Promise<Detox.IndexableNativeElement | NativeElement> {
     if (scrollViewId) {
       const scrollElement = by.id(scrollViewId);
-      if (await this.isVisible(scrollElement, 2000)) {
+      if (await this.isVisible(scrollElement, TIMEOUT.s)) {
         return element(scrollElement);
       } else {
         throw new Error(`Scroll view with id ${scrollViewId} not found or not visible.`);
@@ -182,6 +182,6 @@ export class PageScroller {
   }
 
   async waitForScrollToSettle(): Promise<void> {
-    await delay(1_000);
+    await delay(INTERVAL.medium);
   }
 }

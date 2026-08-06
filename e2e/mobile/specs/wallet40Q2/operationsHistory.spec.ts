@@ -1,4 +1,5 @@
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import { COLD_START_DRAWER_TIMEOUT } from "../../utils/timeouts";
 import { setTeamOwner } from "helpers/allure/allure-helper";
 import { FF_LWM_WALLET_40_Q2 } from "utils/featureFlagUtils";
 
@@ -29,7 +30,7 @@ describe("Operations history", () => {
       userdata: "speculos-x-other-account",
       featureFlags: FF_OPERATION_HISTORY,
     });
-    await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible(10_000);
+    await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible(COLD_START_DRAWER_TIMEOUT);
     await app.mainNavigation.waitForWallet40Ready();
     await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible();
   });

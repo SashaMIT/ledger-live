@@ -1,5 +1,6 @@
 import { Step } from "jest-allure2-reporter/api";
 import { retryUntilTimeout } from "../../utils/retry";
+import { TIMEOUT } from "../../utils/timeouts";
 
 export default class TopBarSearchPage {
   private readonly topBarSearchButtonId = "topbar-search";
@@ -21,7 +22,7 @@ export default class TopBarSearchPage {
     await retryUntilTimeout(async () => {
       if (await IsIdPresent(this.screenId)) return;
       await tapById(this.topBarSearchButtonId);
-      await waitForElementById(this.screenId, 5000, { checkVisibility: false });
+      await waitForElementById(this.screenId, TIMEOUT.s, { checkVisibility: false });
     });
     await waitForElementById(this.defaultSectionsId, undefined, {
       errorElementId: this.defaultsErrorId,
@@ -52,7 +53,7 @@ export default class TopBarSearchPage {
   @Step("Search for $0")
   async searchFor(query: string) {
     await typeTextById(this.searchInputId, query, false);
-    await waitForElementById(this.searchResultsId, 60000, {
+    await waitForElementById(this.searchResultsId, TIMEOUT.l, {
       checkVisibility: false,
     });
   }
