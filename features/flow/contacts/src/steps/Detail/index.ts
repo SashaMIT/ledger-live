@@ -55,6 +55,16 @@ export {
   type ContactAddressDetailActionsController,
 } from "./model/addressDetailActionsController";
 export { sortContactAddressesByNetwork } from "./model/sortContactAddressesByNetwork";
+export {
+  resolveContactAddressDetailActionsLabels,
+  type ContactAddressDetailActionsLabels,
+  type ResolveContactAddressDetailActionsLabelsOptions,
+} from "./model/resolveContactAddressDetailActionsLabels";
+export {
+  createActiveContactAddressDetailActionsUiState,
+  createInactiveContactAddressDetailActionsUiState,
+  type ContactAddressDetailActionsUiState,
+} from "./model/mapContactAddressDetailActionsUiState";
 export type {
   ContactAddressCurrencyPort,
   ContactAddressDeletionInput,
