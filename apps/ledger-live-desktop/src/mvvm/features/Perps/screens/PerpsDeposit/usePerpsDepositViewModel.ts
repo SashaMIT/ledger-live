@@ -145,7 +145,7 @@ export function usePerpsDepositViewModel(
     [counterValueUnit.magnitude, depositAccountBalanceCounterValue],
   );
 
-  const selectMax = useCallback(() => setDepositAmount(maxAmount), [maxAmount]);
+  const selectMax = useCallback(() => setDepositAmount(maxAmount), [maxAmount, setDepositAmount]);
 
   const formattedDepositAmount = useMemo(() => {
     // No funding account yet means no currency to price the amount into.
