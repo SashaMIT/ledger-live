@@ -4,6 +4,7 @@ import { TrackScreen } from "~/analytics";
 import { ContactsAddAddressFlowDrawer } from "./components/ContactsAddAddressFlowDrawer";
 import { ContactAddressDetailDialogSheet } from "./components/ContactAddressDetailDialogSheet";
 import { ContactDetailEditDeleteSheets } from "./components/ContactDetailEditDeleteSheets";
+import { ContactsLedgerSyncIntroductionSheet } from "../../components/ContactsLedgerSyncIntroductionSheet";
 import { useContactDetailNavigationViewModel } from "./hooks/useContactDetailNavigationViewModel";
 import { useContactDetailScreenViewModel } from "./useContactDetailScreenViewModel";
 
@@ -27,6 +28,10 @@ export function ContactDetailScreen(): React.JSX.Element | null {
       ) : null}
       <ContactAddressDetailDialogSheet {...viewModel.addressDetailDialog} />
       <ContactDetailEditDeleteSheets {...viewModel.editDeleteFlow} />
+      <ContactsLedgerSyncIntroductionSheet
+        {...viewModel.ledgerSyncIntroduction}
+        {...viewModel.ledgerSyncIntroductionContent}
+      />
     </>
   );
 }

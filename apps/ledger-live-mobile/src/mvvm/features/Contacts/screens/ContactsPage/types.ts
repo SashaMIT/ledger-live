@@ -12,6 +12,7 @@ type ContactsLedgerSyncIntroductionPresentationProps = Pick<
 export type ContactsPageViewModel = Omit<ContactsListViewNativeProps, "onAddContact"> &
   Readonly<{
     ledgerSyncIntroductionContent: ContactsLedgerSyncIntroductionPresentationProps;
+    onRequestAddContact: (onAllowed: () => void) => void;
   }>;
 
 export type ContactsPageContentProps = ContactsPageViewModel &

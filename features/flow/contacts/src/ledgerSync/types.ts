@@ -1,1 +1,1 @@
-export type ContactsLedgerSyncStatus = "ready" | "checking" | "inactive";
+export type ContactsLedgerSyncStatus = "ready" | "checking" | "inactive" | "unavailable";

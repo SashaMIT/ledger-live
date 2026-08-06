@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -11,10 +11,13 @@ import {
   type ContactAddressDetailDialogNativeProps,
   type ContactDetailLabels,
   type ContactDetailViewProps,
+  type ContactsLedgerSyncIntroduction,
+  type ContactsLedgerSyncIntroductionContentProps,
   resolveEligibleAddressCurrencyIds,
   useAddAddressFlowViewModel,
   useContactAddressDetailDialog,
   useContactsFeature,
+  useContactsLedgerSyncMutationGuard,
   useEmptyContactDetail,
   usePopulatedContactDetail,
 } from "@features/flow-contacts";
@@ -26,6 +29,7 @@ import { USER_AVATAR_URL } from "LLM/components/UserAvatar/constants";
 import type { MyWalletNavigatorStackParamList } from "LLM/features/MyWallet/types";
 import { useContactsAddressCurrencyAdapter } from "../../hooks/useContactsAddressCurrencyAdapter";
 import { useContactsAddressValidationAdapter } from "../../hooks/useContactsAddressValidationAdapter";
+import { useContactsLedgerSyncStatus } from "../../hooks/useContactsLedgerSyncStatus";
 import type { ContactsAddAddressFlowDrawerProps } from "./components/ContactsAddAddressFlowDrawer/types";
 import type { ContactDetailEditDeleteFlowProps } from "./hooks/useContactDetailEditDeleteAdapter";
 import { useContactDetailEditDeleteAdapter } from "./hooks/useContactDetailEditDeleteAdapter";
@@ -41,6 +45,11 @@ type ContactDetailScreenViewModel =
       pageProps: ContactDetailViewProps;
       addressDetailDialog: ContactAddressDetailDialogNativeProps;
       editDeleteFlow: ContactDetailEditDeleteFlowProps;
+      ledgerSyncIntroduction: ContactsLedgerSyncIntroduction;
+      ledgerSyncIntroductionContent: Pick<
+        ContactsLedgerSyncIntroductionContentProps,
+        "title" | "activateLabel" | "onActivate"
+      >;
     }>;
 
 type NavigationProp = BaseNavigationComposite<
@@ -54,6 +63,9 @@ export function useContactDetailScreenViewModel(): ContactDetailScreenViewModel 
   const route =
     useRoute<RouteProp<MyWalletNavigatorStackParamList, typeof ScreenName.MyWalletContactDetail>>();
   const { isEnabled, eligibleAddressFamilies } = useContactsFeature("mobile");
+  const ledgerSyncStatus = useContactsLedgerSyncStatus();
+  const { requestMutation, dismissPendingIntent } = useContactsLedgerSyncMutationGuard();
+  const [isLedgerSyncIntroductionOpen, setIsLedgerSyncIntroductionOpen] = useState(false);
   const { t } = useTranslation();
   const currencyPort = useContactsAddressCurrencyAdapter();
   const emptyContact = useEmptyContactDetail(route.params.contactId);
@@ -111,10 +123,26 @@ export function useContactDetailScreenViewModel(): ContactDetailScreenViewModel 
   useEffect(() => {
     completeMockAddressConfirmation();
   }, [completeMockAddressConfirmation]);
-  const onAddAddress = useCallback(() => {
+  const startAddAddressForContact = useCallback(() => {
     if (!contact || eligibleNetworkIds.length === 0) return;
     startAddAddress(contact);
   }, [contact, eligibleNetworkIds.length, startAddAddress]);
+  const onAddAddress = useCallback(() => {
+    if (!contact || eligibleNetworkIds.length === 0) return;
+
+    const result = requestMutation({ kind: "addAddress", contactId: contact.id }, ledgerSyncStatus);
+    if (result.status === "allowed") {
+      startAddAddressForContact();
+    } else if (result.status === "blocked") {
+      setIsLedgerSyncIntroductionOpen(true);
+    }
+  }, [
+    contact,
+    eligibleNetworkIds.length,
+    ledgerSyncStatus,
+    requestMutation,
+    startAddAddressForContact,
+  ]);
   const onCurrencySelected = useCallback<ContactsAddAddressFlowDrawerProps["onCurrencySelected"]>(
     selection => {
       if (addAddressFlowState.status === "selectingCurrency") {
@@ -131,6 +159,22 @@ export function useContactDetailScreenViewModel(): ContactDetailScreenViewModel 
       },
     });
   }, [navigation]);
+  const onActivateLedgerSync = useCallback(() => {
+    dismissPendingIntent();
+    navigation.navigate(NavigatorName.WalletSync, {
+      screen: ScreenName.WalletSyncActivationInit,
+    });
+  }, [dismissPendingIntent, navigation]);
+  const onDismissLedgerSyncIntroduction = useCallback(() => {
+    dismissPendingIntent();
+    setIsLedgerSyncIntroductionOpen(false);
+  }, [dismissPendingIntent]);
+  useEffect(() => {
+    if (ledgerSyncStatus !== "inactive") {
+      dismissPendingIntent();
+      setIsLedgerSyncIntroductionOpen(false);
+    }
+  }, [dismissPendingIntent, ledgerSyncStatus]);
   const onAddressChange = useCallback(
     (value: string, inputMethod: AddAddressInputSource) => {
       void updateAddress(value, inputMethod);
@@ -237,5 +281,16 @@ export function useContactDetailScreenViewModel(): ContactDetailScreenViewModel 
       onClose: onCloseAddressDetail,
     },
     editDeleteFlow,
+    ledgerSyncIntroduction: {
+      isOpen: ledgerSyncStatus === "inactive" && isLedgerSyncIntroductionOpen,
+      description: t("contacts.ledgerSyncIntroduction.description"),
+      dismissLabel: t("contacts.ledgerSyncIntroduction.dismiss"),
+      onDismiss: onDismissLedgerSyncIntroduction,
+    },
+    ledgerSyncIntroductionContent: {
+      title: t("contacts.ledgerSyncIntroduction.title"),
+      activateLabel: t("contacts.ledgerSyncIntroduction.activate"),
+      onActivate: onActivateLedgerSync,
+    },
   };
 }

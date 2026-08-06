@@ -1,25 +1,31 @@
 import {
   CONTACTS_FEATURE_INTRODUCTION_HIGHLIGHTS,
-  type ContactsLedgerSyncStatus,
   type ContactsListViewLabels,
   type ContactsListViewNativeProps,
   resolveContactsLedgerSyncIntroductionOpen,
   useContactsFeatureIntroductionState,
+  useContactsLedgerSyncMutationGuard,
   useContactsSearchViewModel,
 } from "@features/flow-contacts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { BaseNavigationComposite } from "~/components/RootNavigator/types/helpers";
 import { USER_AVATAR_URL } from "LLM/components/UserAvatar/constants";
 import type { MyWalletNavigatorStackParamList } from "LLM/features/MyWallet/types";
-import { ScreenName } from "~/const";
+import { NavigatorName, ScreenName } from "~/const";
 import { useTranslation } from "~/context/Locale";
 import { useContactsFeatureIntroductionPreference } from "../../../hooks/useContactsFeatureIntroductionPreference";
+import { useContactsLedgerSyncStatus } from "../../../hooks/useContactsLedgerSyncStatus";
 import type { ContactsPageViewModel } from "../types";
+
+type NavigationProp = BaseNavigationComposite<
+  NativeStackNavigationProp<MyWalletNavigatorStackParamList>
+>;
 
 export function useContactsPageViewModel(): ContactsPageViewModel {
   const { t } = useTranslation();
-  const navigation = useNavigation<NativeStackNavigationProp<MyWalletNavigatorStackParamList>>();
+  const navigation = useNavigation<NavigationProp>();
   const labels = useMemo<ContactsListViewLabels>(
     () => ({
       title: t("contacts.title"),
@@ -47,7 +53,8 @@ export function useContactsPageViewModel(): ContactsPageViewModel {
       })),
     [t],
   );
-  const [ledgerSyncStatus] = useState<ContactsLedgerSyncStatus>("ready");
+  const ledgerSyncStatus = useContactsLedgerSyncStatus();
+  const { requestMutation, dismissPendingIntent } = useContactsLedgerSyncMutationGuard();
   const [isLedgerSyncIntroductionDismissed, setIsLedgerSyncIntroductionDismissed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const viewModel = useContactsSearchViewModel(searchQuery);
@@ -58,11 +65,27 @@ export function useContactsPageViewModel(): ContactsPageViewModel {
     },
     [navigation],
   );
-  const onDismissLedgerSyncIntroduction = useCallback(
-    () => setIsLedgerSyncIntroductionDismissed(true),
-    [],
+  const onDismissLedgerSyncIntroduction = useCallback(() => {
+    dismissPendingIntent();
+    setIsLedgerSyncIntroductionDismissed(true);
+  }, [dismissPendingIntent]);
+  const onActivateIntroduction = useCallback(() => {
+    dismissPendingIntent();
+    navigation.navigate(NavigatorName.WalletSync, {
+      screen: ScreenName.WalletSyncActivationInit,
+    });
+  }, [dismissPendingIntent, navigation]);
+  const onRequestAddContact = useCallback(
+    (onAllowed: () => void) => {
+      const result = requestMutation({ kind: "addContact" }, ledgerSyncStatus);
+      if (result.status === "allowed") {
+        onAllowed();
+      } else if (result.status === "blocked") {
+        setIsLedgerSyncIntroductionDismissed(false);
+      }
+    },
+    [ledgerSyncStatus, requestMutation],
   );
-  const onActivateIntroduction = useCallback(() => undefined, []);
   const onCompleteFeatureIntroduction = useCallback(() => {
     featureIntroductionState.dismiss();
   }, [featureIntroductionState]);
@@ -72,9 +95,10 @@ export function useContactsPageViewModel(): ContactsPageViewModel {
 
   useEffect(() => {
     if (ledgerSyncStatus !== "inactive") {
+      dismissPendingIntent();
       setIsLedgerSyncIntroductionDismissed(false);
     }
-  }, [ledgerSyncStatus]);
+  }, [dismissPendingIntent, ledgerSyncStatus]);
 
   const isLedgerSyncIntroductionOpen = resolveContactsLedgerSyncIntroductionOpen({
     isFeatureIntroductionRequested: featureIntroductionState.isRequested,
@@ -111,5 +135,6 @@ export function useContactsPageViewModel(): ContactsPageViewModel {
       activateLabel: t("contacts.ledgerSyncIntroduction.activate"),
       onActivate: onActivateIntroduction,
     },
+    onRequestAddContact,
   };
 }

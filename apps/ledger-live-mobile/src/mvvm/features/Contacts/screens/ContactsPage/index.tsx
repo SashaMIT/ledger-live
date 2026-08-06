@@ -26,13 +26,16 @@ function ContactsScreenContent() {
     onSearchQueryChange("");
   }, [onSearchQueryChange]);
   const addContactDrawer = useContactsAddContactDrawerAdapter(onSaveSuccess);
+  const onAddContact = useCallback(() => {
+    pageViewModel.onRequestAddContact(addContactDrawer.onOpen);
+  }, [addContactDrawer.onOpen, pageViewModel]);
   const viewModel = {
     ...pageViewModel,
-    onAddContact: addContactDrawer.onOpen,
+    onAddContact,
     addContactDrawer,
   };
 
-  useContactsPageNavigationViewModel(pageViewModel.labels.addContact, addContactDrawer.onOpen);
+  useContactsPageNavigationViewModel(pageViewModel.labels.addContact, onAddContact);
 
   return <ContactsPageContent {...viewModel} />;
 }
