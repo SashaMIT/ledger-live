@@ -22,9 +22,12 @@ without surfacing an error and can reject labels already used by the same contac
 trim surrounding whitespace and normalize Unicode NFC before validation. Duplicate comparison
 ignores casing.
 
-It exposes a Cloud Sync module that reconciles Contacts as a complete distant state. Registering the
-module in Wallet Sync and persisting Contacts alongside its distant version are app-integration
-responsibilities and remain separate from this entity package.
+It exposes a Cloud Sync module with a versioned Contacts document. It stores the mutable `Me` name
+and addresses, plus saved contacts and their addresses; the local-only `Me` identifier and `isMe`
+flags are reconstructed when incoming data is applied. The module preserves unknown future fields
+from a valid V1 document when a V1 client changes Contacts. Registering the module in Wallet Sync
+and persisting Contacts alongside its distant version are app-integration responsibilities and
+remain separate from this entity package.
 
 ## Usage
 

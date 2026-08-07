@@ -1,185 +1,328 @@
 import { describeCloudSyncModuleContract } from "@shared/cloud-sync-module/moduleRequirements";
+import { ContactsDistantSchema, contactsSyncModule } from "./cloudSyncModule";
 import {
   mockContact,
+  mockContactAddress,
   mockContactWithMultipleAddresses,
+  mockEmptyContacts,
   mockMeContact,
   mockMeContactWithAddresses,
+  mockPopulatedContacts,
 } from "./schema.mock";
-import { ContactsDistantSchema, contactsSyncModule } from "./cloudSyncModule";
-import type { Contact } from "./types";
+import type { Contact, ContactAddress } from "./types";
 
-const populatedContacts: Contact[] = [
-  mockMeContactWithAddresses(),
-  mockContactWithMultipleAddresses(),
-];
+type ContactsWireV1Fixture = {
+  version: 1;
+  me: { name: Contact["name"]; addresses: ContactAddress[] };
+  entries: Array<{
+    id: Contact["id"];
+    name: Contact["name"];
+    addresses: ContactAddress[];
+  }>;
+};
+
+function toWire(contacts: Contact[]): ContactsWireV1Fixture {
+  return contactsSyncModule.diffLocalToDistant(contacts, null).nextState as ContactsWireV1Fixture;
+}
+
+const populatedContacts = mockPopulatedContacts();
 
 describeCloudSyncModuleContract("contactsSyncModule contract", contactsSyncModule, {
-  emptyLocalState: [],
+  emptyLocalState: mockEmptyContacts(),
   nonEmptyLocalState: populatedContacts,
-  matchingDistantState: populatedContacts,
+  matchingDistantState: toWire(populatedContacts),
 });
 
 describe("ContactsDistantSchema", () => {
-  it("should accept unknown distant entries", () => {
-    const input = [mockMeContact(), null, { unsupported: true }];
+  it("should accept an unknown Contacts payload without invalidating the aggregate", () => {
+    const input = { version: 2, unsupported: true };
 
-    expect(ContactsDistantSchema.parse(input)).toEqual(input);
+    expect(ContactsDistantSchema.parse(input)).toBe(input);
   });
 });
 
 describe("contactsSyncModule.diffLocalToDistant", () => {
-  it("should not create a distant state for an empty local state", () => {
-    const result = contactsSyncModule.diffLocalToDistant([], null);
+  it("should not create a distant state for the untouched default Me contact", () => {
+    const result = contactsSyncModule.diffLocalToDistant(mockEmptyContacts(), null);
 
-    expect(result).toEqual({ hasChanges: false, nextState: [] });
+    expect(result).toEqual({
+      hasChanges: false,
+      nextState: { version: 1, me: { name: "Me", addresses: [] }, entries: [] },
+    });
   });
 
-  it("should publish a populated local state when the distant slot is absent", () => {
+  it("should publish a versioned document without Me local identifiers", () => {
+    const local = [
+      mockMeContactWithAddresses({ name: "Raphael" }),
+      mockContactWithMultipleAddresses(),
+    ];
+
+    expect(contactsSyncModule.diffLocalToDistant(local, null)).toEqual({
+      hasChanges: true,
+      nextState: {
+        version: 1,
+        me: {
+          name: "Raphael",
+          addresses: [...local[0].addresses].sort((left, right) => left.id.localeCompare(right.id)),
+        },
+        entries: [
+          {
+            id: local[1].id,
+            name: local[1].name,
+            addresses: [...local[1].addresses].sort((left, right) =>
+              left.id.localeCompare(right.id),
+            ),
+          },
+        ],
+      },
+    });
+  });
+
+  it("should publish a non-empty local state when the distant slot is absent", () => {
     const result = contactsSyncModule.diffLocalToDistant(populatedContacts, null);
 
-    expect(result).toEqual({ hasChanges: true, nextState: populatedContacts });
+    expect(result.hasChanges).toBe(true);
+    expect(result.nextState).toEqual(toWire(populatedContacts));
   });
 
-  it("should preserve the raw distant state when canonical contacts are equal", () => {
-    const distantWithFutureField = [
-      { ...populatedContacts[0], futureField: "preserved" },
-      populatedContacts[1],
+  it("should preserve future fields when a local change is published", () => {
+    const latest = {
+      ...toWire(populatedContacts),
+      rootFutureField: "preserved",
+      me: {
+        ...toWire(populatedContacts).me,
+        meFutureField: "preserved",
+        addresses: [
+          {
+            ...toWire(populatedContacts).me.addresses[0],
+            addressFutureField: "preserved",
+          },
+        ],
+      },
+      entries: [
+        {
+          ...toWire(populatedContacts).entries[0],
+          entryFutureField: "preserved",
+        },
+      ],
+    };
+    const local = [
+      mockMeContactWithAddresses({ name: "Raphael" }),
+      mockContact({ id: "contact-ada", name: "Ada" }),
     ];
+
+    const result = contactsSyncModule.diffLocalToDistant(local, latest);
+
+    expect(result).toMatchObject({
+      hasChanges: true,
+      nextState: {
+        rootFutureField: "preserved",
+        me: { meFutureField: "preserved", name: "Raphael" },
+        entries: [{ id: "contact-ada", entryFutureField: "preserved" }],
+      },
+    });
+    expect((result.nextState as { me: { addresses: object[] } }).me.addresses[0]).toMatchObject({
+      addressFutureField: "preserved",
+    });
+  });
+
+  it("should preserve the raw distant state when known Contacts data is equal", () => {
+    const distantWithFutureField = {
+      ...toWire(populatedContacts),
+      futureField: "preserved",
+    };
 
     const result = contactsSyncModule.diffLocalToDistant(populatedContacts, distantWithFutureField);
 
-    expect(result.hasChanges).toBe(false);
-    expect(result.nextState).toBe(distantWithFutureField);
+    expect(result).toEqual({ hasChanges: false, nextState: distantWithFutureField });
   });
 
-  it("should publish a complete replacement when contacts differ", () => {
-    const local = [mockMeContact(), mockContact({ name: "Ada" })];
-    const distant = [mockMeContact(), mockContact({ name: "Ben" })];
+  it("should preserve future fields on a retained saved contact and address", () => {
+    const current = [mockMeContact(), mockContactWithMultipleAddresses({ id: "contact-ada" })];
+    const latest = toWire(current);
+    const latestEntry = latest.entries[0];
+    const local = [
+      mockMeContact(),
+      mockContactWithMultipleAddresses({ id: "contact-ada", name: "Ada" }),
+    ];
+    const distantWithFutureFields = {
+      ...latest,
+      entries: [
+        {
+          ...latestEntry,
+          contactFutureField: "preserved",
+          addresses:
+            latestEntry?.addresses.map((address, index) =>
+              index === 0 ? { ...address, addressFutureField: "preserved" } : address,
+            ) ?? [],
+        },
+      ],
+    };
 
-    const result = contactsSyncModule.diffLocalToDistant(local, distant);
+    const result = contactsSyncModule.diffLocalToDistant(local, distantWithFutureFields);
 
-    expect(result).toEqual({ hasChanges: true, nextState: local });
+    expect(result.hasChanges).toBe(true);
+    expect((result.nextState as { entries: object[] }).entries[0]).toMatchObject({
+      id: "contact-ada",
+      name: "Ada",
+      contactFutureField: "preserved",
+    });
+    expect(
+      (result.nextState as { entries: Array<{ addresses: object[] }> }).entries[0]?.addresses[0],
+    ).toMatchObject({ addressFutureField: "preserved" });
   });
 
-  it("should publish a complete replacement when a contact is added locally", () => {
-    const local = [mockMeContact(), mockContact()];
-    const distant = [mockMeContact()];
+  it("should ignore contact and address ordering", () => {
+    const local = [
+      mockMeContactWithAddresses(),
+      mockContact({ id: "contact-zed", name: "Zed" }),
+      mockContact({ id: "contact-ada", name: "Ada" }),
+    ];
+    const distant = toWire(local);
+    const reordered = [local[0], local[2], local[1]].map(contact => ({
+      ...contact,
+      addresses: [...contact.addresses].reverse(),
+    }));
 
-    const result = contactsSyncModule.diffLocalToDistant(local, distant);
-
-    expect(result).toEqual({ hasChanges: true, nextState: local });
+    expect(contactsSyncModule.diffLocalToDistant(reordered, distant).hasChanges).toBe(false);
   });
 
-  it("should publish a complete replacement when a contact is removed locally", () => {
-    const local = [mockMeContact()];
-    const distant = [mockMeContact(), mockContact()];
+  it("should keep an invalid distant payload untouched", () => {
+    const invalid = {
+      version: 1,
+      me: { name: "Me", addresses: [] },
+      entries: [{ id: "contact-me" }],
+    };
 
-    const result = contactsSyncModule.diffLocalToDistant(local, distant);
-
-    expect(result).toEqual({ hasChanges: true, nextState: local });
+    expect(contactsSyncModule.diffLocalToDistant(populatedContacts, invalid)).toEqual({
+      hasChanges: false,
+      nextState: invalid,
+    });
   });
 
-  it("should publish a complete replacement when contact order changes", () => {
-    const local = [mockMeContact(), mockContact()];
-    const distant = [mockContact(), mockMeContact()];
+  it("should not publish malformed local Contacts", () => {
+    const malformed = [mockMeContact({ id: "unexpected-me-id" })];
 
-    const result = contactsSyncModule.diffLocalToDistant(local, distant);
-
-    expect(result).toEqual({ hasChanges: true, nextState: local });
-  });
-
-  it("should keep the distant state when the local state has no Me contact", () => {
-    const distant = [mockMeContact(), mockContact()];
-
-    const result = contactsSyncModule.diffLocalToDistant([mockContact()], distant);
-
-    expect(result).toEqual({ hasChanges: false, nextState: distant });
+    expect(contactsSyncModule.diffLocalToDistant(malformed, null).hasChanges).toBe(false);
   });
 });
 
 describe("contactsSyncModule.resolveIncrementalUpdate", () => {
-  it("should keep local contacts when the distant slot is absent", async () => {
-    const result = await contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, null);
-
-    expect(result).toEqual({ hasChanges: false });
-  });
-
-  it("should not apply the same distant state reference", async () => {
-    const distant = [...populatedContacts];
-
-    const result = await contactsSyncModule.resolveIncrementalUpdate([], distant, distant);
-
-    expect(result).toEqual({ hasChanges: false });
-  });
-
-  it("should not apply a different reference with equal contacts", async () => {
-    const distantCopy = populatedContacts.map(contact => ({
-      ...contact,
-      addresses: [...contact.addresses],
-    }));
-
-    const result = await contactsSyncModule.resolveIncrementalUpdate(
-      populatedContacts,
-      null,
-      distantCopy,
-    );
-
-    expect(result).toEqual({ hasChanges: false });
-  });
-
-  it("should replace every local contact with a valid distant state", async () => {
-    const local = [mockMeContact(), mockContact({ id: "contact-local", name: "Local" })];
-    const incoming = [
+  it("should replace every local contact from a valid distant V1 document", async () => {
+    const incomingContacts = [
       mockMeContactWithAddresses({ name: "Raphael" }),
       mockContactWithMultipleAddresses({ id: "contact-ada", name: "Ada" }),
     ];
 
-    const result = await contactsSyncModule.resolveIncrementalUpdate(local, null, incoming);
+    const result = await contactsSyncModule.resolveIncrementalUpdate(
+      mockEmptyContacts(),
+      null,
+      toWire(incomingContacts),
+    );
 
-    expect(result).toEqual({ hasChanges: true, update: incoming });
-    if (result.hasChanges) {
-      expect(contactsSyncModule.applyUpdate(local, result.update)).toEqual(incoming);
+    expect(result).toEqual({
+      hasChanges: true,
+      update: [
+        incomingContacts[0],
+        {
+          ...incomingContacts[1],
+          addresses: [...(incomingContacts[1]?.addresses ?? [])].sort((left, right) =>
+            left.id.localeCompare(right.id),
+          ),
+        },
+      ],
+    });
+  });
+
+  it("should not apply a different reference with equivalent known data", async () => {
+    const distantCopy = JSON.parse(JSON.stringify(toWire(populatedContacts))) as unknown;
+
+    await expect(
+      contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, distantCopy),
+    ).resolves.toEqual({ hasChanges: false });
+  });
+
+  it("should ignore an unsupported future version, legacy arrays, and invalid complete data", async () => {
+    const invalidDistantStates: unknown[] = [
+      { version: 2, me: { name: "Me", addresses: [] }, entries: [] },
+      [mockMeContact()],
+      { version: 1, me: { name: "Me" }, entries: [] },
+      {
+        version: 1,
+        me: { name: "Me", addresses: [] },
+        entries: [
+          { id: "contact-ada", name: "Ada", addresses: [] },
+          { id: "contact-ada", name: "Ada", addresses: [] },
+        ],
+      },
+    ];
+
+    for (const incoming of invalidDistantStates) {
+      await expect(
+        contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, incoming),
+      ).resolves.toEqual({ hasChanges: false });
     }
   });
 
-  it("should ignore an invalid distant contact list", async () => {
-    const incoming = [mockMeContact(), { invalid: true }];
+  it("should ignore a distant state with duplicate address identifiers", async () => {
+    const address = mockContactAddress();
+    const incoming = {
+      version: 1,
+      me: { name: "Me", addresses: [address, address] },
+      entries: [],
+    };
 
-    const result = await contactsSyncModule.resolveIncrementalUpdate(
-      populatedContacts,
-      null,
-      incoming,
-    );
-
-    expect(result).toEqual({ hasChanges: false });
+    await expect(
+      contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, incoming),
+    ).resolves.toEqual({ hasChanges: false });
   });
 
-  it("should ignore a distant list without Me", async () => {
-    const result = await contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, [
-      mockContact(),
-    ]);
+  it("should reject reserved local role fields in the distant document", async () => {
+    const rawMeId = {
+      version: 1,
+      me: { id: "contact-me", name: "Me", addresses: [] },
+      entries: [],
+    };
+    const rawEntryRole = {
+      version: 1,
+      me: { name: "Me", addresses: [] },
+      entries: [{ id: "contact-ada", isMe: false, name: "Ada", addresses: [] }],
+    };
 
-    expect(result).toEqual({ hasChanges: false });
+    await expect(
+      contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, rawMeId),
+    ).resolves.toEqual({ hasChanges: false });
+    await expect(
+      contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, rawEntryRole),
+    ).resolves.toEqual({ hasChanges: false });
   });
 
-  it("should ignore a distant list with multiple Me contacts", async () => {
-    const result = await contactsSyncModule.resolveIncrementalUpdate(populatedContacts, null, [
-      mockMeContact(),
-      mockMeContact({ id: "contact-other-me", name: "Other" }),
-    ]);
+  it("should not apply the same distant state reference", async () => {
+    const distant = toWire(populatedContacts);
 
-    expect(result).toEqual({ hasChanges: false });
+    await expect(
+      contactsSyncModule.resolveIncrementalUpdate(mockEmptyContacts(), distant, distant),
+    ).resolves.toEqual({ hasChanges: false });
   });
 });
 
 describe("contactsSyncModule.applyUpdate", () => {
-  it("should replace contacts without mutating the frozen local state", () => {
-    const local = Object.freeze([mockMeContact(), mockContact()]) as Contact[];
-    const update = [mockMeContactWithAddresses(), mockContact({ id: "contact-ada", name: "Ada" })];
+  it("should replace Contacts without mutating frozen local data", async () => {
+    const local = Object.freeze(mockEmptyContacts()) as Contact[];
+    const incoming = [
+      mockMeContactWithAddresses(),
+      mockContact({ id: "contact-ada", name: "Ada" }),
+    ];
+    const resolution = await contactsSyncModule.resolveIncrementalUpdate(
+      local,
+      null,
+      toWire(incoming),
+    );
 
-    const result = contactsSyncModule.applyUpdate(local, update);
-
-    expect(result).toBe(update);
-    expect(local).toEqual([mockMeContact(), mockContact()]);
+    expect(resolution.hasChanges).toBe(true);
+    if (resolution.hasChanges) {
+      expect(contactsSyncModule.applyUpdate(local, resolution.update)).toEqual(incoming);
+    }
+    expect(local).toEqual(mockEmptyContacts());
   });
 });
