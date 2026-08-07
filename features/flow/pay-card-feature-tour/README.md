@@ -63,7 +63,7 @@ Platform files live side by side (`.web` / `.native`). Imports omit the suffix; 
 | Mobile (Metro)   | `FeatureTour/index.native.tsx`         |
 | Desktop (Rspack) | `FeatureTour/index.web.tsx`            |
 
-The native view consumes `QueuedBottomSheet` from `@shared/queued-bottom-sheet` so queueing
+The native view consumes `QueuedBottomSheet` from `@shared/ui-queued-bottom-sheet` so queueing
 behaviour stays consistent with the rest of the app.
 
 ## Structure

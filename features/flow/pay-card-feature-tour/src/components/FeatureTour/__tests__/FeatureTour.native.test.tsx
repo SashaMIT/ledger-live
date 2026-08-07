@@ -6,7 +6,7 @@ import { Provider } from "react-redux";
 import { FeatureTour } from "../index.native";
 import type { FeatureTourContent, FeatureTourProps } from "../useFeatureTourViewModel";
 
-jest.mock("@shared/queued-bottom-sheet", () => ({
+jest.mock("@shared/ui-queued-bottom-sheet", () => ({
   QueuedBottomSheet: ({ children }: { children: React.ReactNode }) => children,
 }));
 
