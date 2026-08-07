@@ -188,12 +188,12 @@ export default class PortfolioPage {
 
   @Step("Wait for Portfolio with accounts")
   async waitForPortfolioWithAccounts() {
-    await waitForElementById(this.accountsListView, TIMEOUT.m);
+    await waitForElementById(this.accountsListView, TIMEOUT.sm);
   }
 
   @Step("Go to asset's accounts from portfolio")
   async goToAccounts(currencyName: string, currencyId?: string) {
-    await waitForElementById(this.accountsListView, TIMEOUT.m);
+    await waitForElementById(this.accountsListView, TIMEOUT.sm);
     if (await isAggregatedAssetsEnabled()) {
       await scrollToId("crypto-addresses-button", this.accountsListView);
       await tapById("crypto-addresses-button");

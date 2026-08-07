@@ -42,7 +42,7 @@ export default class BuySellPage {
 
   @Step("Expect Buy screen to be visible")
   async expectBuyScreenToBeVisible() {
-    await waitWebElementByTestId(this.cryptoCurrencySelector, { timeout: TIMEOUT.m });
+    await waitWebElementByTestId(this.cryptoCurrencySelector, { timeout: TIMEOUT.sm });
     await detoxExpect(getWebElementsByIdAndText("", "You will pay")).toExist();
     await detoxExpect(getWebElementByTestId(this.amountInputSectionId())).toExist();
     await detoxExpect(getWebElementByTestId(this.buyQuickAmountButtonId("400"))).toExist();
@@ -53,7 +53,7 @@ export default class BuySellPage {
 
   @Step("Expect Sell screen to be visible")
   async expectSellScreenToBeVisible() {
-    await waitWebElementByTestId(this.cryptoCurrencySelector, { timeout: TIMEOUT.m });
+    await waitWebElementByTestId(this.cryptoCurrencySelector, { timeout: TIMEOUT.sm });
     await detoxExpect(getWebElementsByIdAndText("", "You will sell")).toExist();
     await detoxExpect(getWebElementByTestId(this.amountInputSectionId())).toExist();
     await detoxExpect(getWebElementByTestId(this.sellPercentageButtonId("25%"))).toExist();

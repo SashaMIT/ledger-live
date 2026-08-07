@@ -150,7 +150,7 @@ export default class SwapLiveAppPage {
   }
 
   @Step("Wait for quotes countdown to be stable")
-  async waitForQuotesStable(timeout: number = TIMEOUT.m) {
+  async waitForQuotesStable(timeout: number = TIMEOUT.sm) {
     await retryUntilTimeout(async () => {
       const countdownText = await getWebElementText(this.quotesCountDown);
       const currentSeconds = Number.parseInt(countdownText.replaceAll(/\D/g, ""), 10);
@@ -220,7 +220,7 @@ export default class SwapLiveAppPage {
       }
 
       return providerList;
-    }, TIMEOUT.m);
+    }, TIMEOUT.sm);
   }
 
   @Step("Check error message: $0")
@@ -370,7 +370,11 @@ export default class SwapLiveAppPage {
   async clickSwapMax() {
     await tapWebElementByTestId(this.swapMaxToggle);
     // The receive amount only fills in once the provider re-quotes for the max amount.
-    await waitForWebElementToMatchRegex(app.swapLiveApp.toAmountInput, floatNumberRegex, TIMEOUT.m);
+    await waitForWebElementToMatchRegex(
+      app.swapLiveApp.toAmountInput,
+      floatNumberRegex,
+      TIMEOUT.sm,
+    );
   }
 
   @Step("Retrieve send currency amount value")
@@ -468,7 +472,7 @@ export default class SwapLiveAppPage {
         this.incompatibilityBannerPartnerSelector(provider),
       );
       jestExpect(bannerText.join(" ")).toMatch(this.lnsUnsupportedBannerPattern);
-    }, TIMEOUT.m);
+    }, TIMEOUT.sm);
   }
 
   @Step("Select specific provider $0")
