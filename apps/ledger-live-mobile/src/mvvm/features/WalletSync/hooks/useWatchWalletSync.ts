@@ -14,6 +14,7 @@ import { setNonImportedAccounts } from "@ledgerhq/live-wallet/accounts";
 import {
   createWalletsync,
   parseDistantState,
+  type CloudSyncModuleQuarantined,
   type Walletsync,
   type WalletSyncDistantState,
   type WalletSyncLocalState,
@@ -39,26 +40,30 @@ import { bridgeCache } from "~/bridge/cache";
 import { replaceAccounts } from "~/actions/accounts";
 import { useFeature } from "@features/platform-feature-flags";
 import getWalletSyncEnvironmentParams from "@ledgerhq/live-common/walletSync/getEnvironmentParams";
+import logger from "~/logger";
 
 type Schema = Walletsync["schema"];
 type DistantState = WalletSyncDistantState;
 type LocalState = WalletSyncLocalState;
 
+function onModuleError(_moduleKey: string, error: CloudSyncModuleQuarantined) {
+  logger.critical(error);
+}
+
 function useWalletsync(): Walletsync {
   const blacklistedTokenIds = useSelector(blacklistedTokenIdsSelector);
   return useMemo(
-    () => createWalletsync({ getAccountBridge, bridgeCache, blacklistedTokenIds }),
+    () =>
+      createWalletsync({ getAccountBridge, bridgeCache, blacklistedTokenIds }, { onModuleError }),
     [blacklistedTokenIds],
   );
 }
 
-function makeLatestWalletStateSelector(walletsync: Walletsync) {
-  return (s: State): { data: DistantState | null; version: number } => {
-    const ws = walletSelector(s).walletSync.walletSyncState;
-    return {
-      data: parseDistantState(walletsync, ws.data),
-      version: ws.version,
-    };
+function latestWalletStateSelector(s: State): { data: DistantState | null; version: number } {
+  const ws = walletSelector(s).walletSync.walletSyncState;
+  return {
+    data: parseDistantState(ws.data),
+    version: ws.version,
   };
 }
 
@@ -104,8 +109,7 @@ export function useCloudSyncSDK(): CloudSyncSDK<Schema> {
       makeSaveNewUpdate({
         walletsync,
         getState,
-        latestDistantStateSelector: s =>
-          parseDistantState(walletsync, latestDistantStateSelector(s)),
+        latestDistantStateSelector: s => parseDistantState(latestDistantStateSelector(s)),
         latestDistantVersionSelector,
         localStateSelector,
         saveUpdate,
@@ -185,7 +189,7 @@ export function useWatchWalletSync(): WalletSyncUserState {
     const localIncrementUpdate = makeLocalIncrementalUpdate({
       walletsync,
       getState,
-      latestWalletStateSelector: makeLatestWalletStateSelector(walletsync),
+      latestWalletStateSelector,
       localStateSelector,
       saveUpdate,
     });
@@ -200,7 +204,7 @@ export function useWatchWalletSync(): WalletSyncUserState {
       setVisualPending,
       getState,
       localStateSelector,
-      latestDistantStateSelector: s => parseDistantState(walletsync, latestDistantStateSelector(s)),
+      latestDistantStateSelector: s => parseDistantState(latestDistantStateSelector(s)),
       onError: e => setWalletSyncError(e && e instanceof Error ? e : new Error(String(e))),
       onStartPolling: () => setWalletSyncError(null),
       onTrustchainRefreshNeeded,

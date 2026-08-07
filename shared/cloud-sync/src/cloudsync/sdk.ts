@@ -10,6 +10,13 @@ import { Observable } from "rxjs";
 import { z, ZodType } from "zod";
 import { Cipher, makeCipher } from "./cipher";
 
+export class CloudSyncInvalidPayload extends Error {
+  override name = "CloudSyncInvalidPayload";
+  constructor(context: string) {
+    super(`CloudSyncSDK ${context}: payload must be an object`);
+  }
+}
+
 export type UpdateEvent<Data> =
   | { type: "new-data"; data: Data; version: number }
   | { type: "pushed-data"; data: Data; version: number }
@@ -25,11 +32,19 @@ export interface CloudSyncSDKInterface<Data> {
   ): Observable<number>;
 }
 
+/** only the envelope: validating the whole document here would let one bad slice break every module */
+function assertPayloadObject(data: unknown, context: string): void {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new CloudSyncInvalidPayload(context);
+  }
+}
+
 export class CloudSyncSDK<
-  Schema extends ZodType,
+  Schema extends ZodType<Record<string, unknown>>,
   Data = z.infer<Schema>,
 > implements CloudSyncSDKInterface<Data> {
   private readonly slug: string;
+  /** kept as the source of the Data type; the document is validated per module by the aggregator */
   private readonly schema: Schema;
   private readonly trustchainSdk: TrustchainSDK;
   private readonly getCurrentVersion: () => number | undefined;
@@ -69,9 +84,8 @@ export class CloudSyncSDK<
     memberCredentials: MemberCredentials,
     data: Data,
   ): Promise<void> {
-    this.schema.parse(data);
-    const validated = data;
-    const base64 = await this.cipher.encrypt(trustchain, validated);
+    assertPayloadObject(data, "push");
+    const base64 = await this.cipher.encrypt(trustchain, data);
     const version = (this.getCurrentVersion() || 0) + 1;
     const response = await this.trustchainSdk.withAuth(trustchain, memberCredentials, jwt =>
       this.api.uploadData(jwt, this.slug, version, base64, trustchain),
@@ -102,10 +116,9 @@ export class CloudSyncSDK<
         break;
       case "out-of-sync": {
         const json = await this.cipher.decrypt(trustchain, response.payload);
-        this.schema.parse(json);
-        const validated = json;
+        assertPayloadObject(json, "pull");
         const version = response.version;
-        await this.saveNewUpdate({ type: "new-data", data: validated, version });
+        await this.saveNewUpdate({ type: "new-data", data: json, version });
         break;
       }
     }
