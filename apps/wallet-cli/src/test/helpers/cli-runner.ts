@@ -23,7 +23,10 @@
 
 import path from "node:path";
 import { getCliProcessExitCode } from "../../cli-process-exit-error";
+import { withMemberCredentialRepository } from "../../key-ring/member-credential-repository";
 import { installOutputCapture } from "../../shared/ui";
+import { createWalletCliStore } from "../../state-manager/configureStore";
+import { inMemoryMemberCredentialRepository } from "./in-memory-member-credential-repository";
 
 // ---------------------------------------------------------------------------
 // Lazy CLI loader — deferred until first runCliInProcess() call
@@ -70,6 +73,10 @@ async function getCliModules(): Promise<{
 let interceptorsInstalled = false;
 let currentMockPort: number | null = null;
 
+export function setHttpInterceptorPortForTests(port: number | null): void {
+  currentMockPort = port;
+}
+
 function resolveHttpArgs(
   base: Record<string, unknown>,
   firstArg: unknown,
@@ -100,7 +107,7 @@ function isLocal(url: string): boolean {
   );
 }
 
-async function installInterceptors(): Promise<void> {
+export async function installHttpInterceptorsForTests(): Promise<void> {
   if (interceptorsInstalled) return;
   interceptorsInstalled = true;
 
@@ -289,16 +296,17 @@ export async function runCli(args: string[], env: Record<string, string> = {}): 
     ...env,
   };
 
-  // 0. Lazy-load the CLI module graph (once per worker; cached after first call).
+  // 0. Install the inactive HTTP interceptor before loading the CLI so clients
+  //    created by runMain capture it. A mock port activates it per invocation.
+  await installHttpInterceptorsForTests();
+  if (mergedEnv.WALLET_CLI_MOCK_PORT) {
+    setHttpInterceptorPortForTests(Number(mergedEnv.WALLET_CLI_MOCK_PORT));
+  }
+
+  // 1. Lazy-load the CLI module graph (once per worker; cached after first call).
   //    Doing this lazily ensures module-resolution failures appear as individual
   //    test errors rather than a file-level "Unhandled error between tests".
   const { runMain, setTestDmkTransport } = await getCliModules();
-
-  // 1. HTTP interceptor: install once, update port per call
-  if (mergedEnv.WALLET_CLI_MOCK_PORT) {
-    await installInterceptors();
-    currentMockPort = Number(mergedEnv.WALLET_CLI_MOCK_PORT);
-  }
 
   // 2. DMK mock: set before run (cleared in finally)
   const dmkMockInstalled = await setupDmkMock(mergedEnv, setTestDmkTransport);
@@ -320,7 +328,10 @@ export async function runCli(args: string[], env: Record<string, string> = {}): 
 
   let exitCode = 0;
   try {
-    exitCode = await runMain(args);
+    exitCode = await withMemberCredentialRepository(inMemoryMemberCredentialRepository, () => {
+      createWalletCliStore();
+      return runMain(args);
+    });
   } catch (e) {
     const code = getCliProcessExitCode(e);
     if (code === null) throw e;
@@ -338,7 +349,7 @@ export async function runCli(args: string[], env: Record<string, string> = {}): 
 
     // Reset mock port if we set it
     if (mergedEnv.WALLET_CLI_MOCK_PORT) {
-      currentMockPort = null;
+      setHttpInterceptorPortForTests(null);
     }
   }
 

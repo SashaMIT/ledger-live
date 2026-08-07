@@ -1,9 +1,8 @@
 import { defineCommand } from "@bunli/core";
-import { APP_NAME, Session } from "../../session/session-store";
-import { hasStoredKey } from "../../key-ring/keychain";
+import { Session } from "../../session/session-store";
+import { isStoredKeyPasswordProtected } from "../../key-ring/keychain";
 import { outputOption, resolveOutputFormat } from "../inputs";
 import { createCommandOutput } from "../../output";
-import { writeStderr } from "../../shared/ui";
 
 export default defineCommand({
   name: "reset",
@@ -24,23 +23,20 @@ export default defineCommand({
         session = await Session.readForReset();
       } catch (err) {
         // A real read failure (e.g. EACCES) carries an fs `code` — rethrow it rather than masking it
-        // by overwriting with a fresh session. Only invalid/unsalvageable YAML is safe to treat as
-        // empty and start clean; the orphan check below still warns.
+        // by overwriting with a fresh session. Invalid YAML can start clean only when doing so will
+        // not discard the salt required to unlock a stored credential.
         if (err && typeof err === "object" && "code" in err && typeof err.code === "string") {
           throw err;
+        }
+        if (isStoredKeyPasswordProtected()) {
+          throw new Error(
+            "Cannot reset an invalid session while its member credential is password-protected. Restore the original session file to recover its password salt, or remove the credential from the OS keychain before retrying.",
+            { cause: err },
+          );
         }
         session = Session.from([]);
       }
       const count = session.clear();
-      // Warn whenever a key would be orphaned: a malformed trustchain is salvaged to undefined
-      // without throwing, yet the write below still drops the ring metadata.
-      if (!session.trustchain && hasStoredKey()) {
-        writeStderr(
-          `⚠ The Ledger Key Ring metadata is missing but a credential remains in the OS keychain.\n` +
-            `  Remote teardown is no longer possible from this machine.\n` +
-            `  Remove the "member-private-key-…" account under the "${APP_NAME}" keychain service manually, then re-run \`wallet-cli ring init\`.\n`,
-        );
-      }
       session.write(); // always write: fixes corrupt files too
       out.sessionReset(count);
     });

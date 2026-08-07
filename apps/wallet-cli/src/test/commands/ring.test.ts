@@ -5,7 +5,29 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { YAML } from "bun";
+import {
+  loadMemberCredentials as loadMemberCredentialsFromRepository,
+  savePrivateKey as savePrivateKeyToRepository,
+} from "../../key-ring/keychain";
 import { runCli, type RunResult } from "../helpers/cli-runner";
+import {
+  inMemoryMemberCredentialRepository,
+  withInMemoryMemberCredentialRepository,
+} from "../helpers/in-memory-member-credential-repository";
+
+const _store = inMemoryMemberCredentialRepository.entries;
+
+const savePrivateKey = (
+  privatekey: string,
+  pubkey?: string,
+  wrappingKey?: CryptoKey,
+): Promise<void> =>
+  withInMemoryMemberCredentialRepository(() =>
+    savePrivateKeyToRepository(privatekey, pubkey, wrappingKey),
+  );
+
+const loadMemberCredentials = (wrappingKey?: CryptoKey) =>
+  withInMemoryMemberCredentialRepository(() => loadMemberCredentialsFromRepository(wrappingKey));
 
 function runCliWithStdin(
   args: string[],
@@ -22,33 +44,6 @@ function runCliWithStdin(
   });
 }
 
-// Mock OS keychain so tests never touch macOS Keychain / libsecret.
-// Must be installed before any runCli() call that triggers a keychain import.
-const _store = new Map<string, string>();
-function installKeychainMock(): void {
-  mock.module("@napi-rs/keyring", () => ({
-    Entry: class {
-      #k: string;
-      constructor(svc: string, acc: string) {
-        this.#k = `${svc}:${acc}`;
-      }
-      setPassword(v: string) {
-        _store.set(this.#k, v);
-      }
-      getPassword() {
-        return _store.get(this.#k) ?? null;
-      }
-      deletePassword() {
-        _store.delete(this.#k);
-      }
-    },
-  }));
-}
-installKeychainMock();
-// Final cleanup after the whole file, so neither the keychain mock nor any per-test module mock
-// leaks into other test files sharing this process.
-afterAll(() => mock.restore());
-
 const MOCK_ENV = { WALLET_CLI_MOCK: "1" };
 const MOCK_ENV_DMK = { ...MOCK_ENV, WALLET_CLI_MOCK_DMK: "1" };
 
@@ -59,6 +54,18 @@ function makeTmpDir(): { env: Record<string, string>; dir: string; cleanup: () =
     env: { XDG_STATE_HOME: dir, ...MOCK_ENV },
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
+}
+
+async function readSessionPasswordSalt(stateHome: string): Promise<string | undefined> {
+  const session = YAML.parse(
+    await Bun.file(join(stateHome, "ledger-wallet-cli", "session.yaml")).text(),
+  );
+  return typeof session === "object" &&
+    session !== null &&
+    "passwordSalt" in session &&
+    typeof session.passwordSalt === "string"
+    ? session.passwordSalt
+    : undefined;
 }
 
 describe("ring — not initialized", () => {
@@ -345,7 +352,6 @@ describe("ring — uninitialized with a stray password-protected key", () => {
   // output capture does not observe.
   it("throws 'not initialized' rather than a password error", async () => {
     // Dynamic import: static imports hoist above the mock.module() call above and defeat the mock.
-    const { savePrivateKey } = await import("../../key-ring/keychain");
     const { deriveWrappingKey } = await import("../../key-ring/crypto");
     const { loadKeyRing } = await import("../../key-ring/load-key-ring");
 
@@ -357,8 +363,12 @@ describe("ring — uninitialized with a stray password-protected key", () => {
       await savePrivateKey("aa".repeat(32), "bb".repeat(33), wrappingKey);
 
       // No `ring init` ran, so there is no trustchain on disk.
-      await expect(loadKeyRing()).rejects.toThrow(/not initialized/i);
-      await expect(loadKeyRing()).rejects.not.toThrow(/password/i);
+      await expect(withInMemoryMemberCredentialRepository(() => loadKeyRing())).rejects.toThrow(
+        /not initialized/i,
+      );
+      await expect(withInMemoryMemberCredentialRepository(() => loadKeyRing())).rejects.not.toThrow(
+        /password/i,
+      );
     } finally {
       if (saved === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = saved;
@@ -366,30 +376,107 @@ describe("ring — uninitialized with a stray password-protected key", () => {
   });
 });
 
-describe("ring init — orphan guard", () => {
+describe("ring init — existing auth credentials", () => {
   const { dir, env, cleanup } = makeTmpDir();
   afterAll(cleanup);
 
-  it("refuses to init over a stray keychain key when the session has no trustchain", async () => {
-    const { savePrivateKey } = await import("../../key-ring/keychain");
+  it("reuses an existing member credential when the session has no trustchain", async () => {
+    const { deriveWrappingKey } = await import("../../key-ring/crypto");
+    const { Session } = await import("../../session/session-store");
+    const privatekey = "mock-private-key-auth";
+    const pubkey = "mock-pub-key-auth";
     const saved = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = dir; // pin the keychain account to this temp dir
     try {
       _store.clear();
-      await savePrivateKey("aa".repeat(32), "bb".repeat(33)); // stray key, no trustchain on disk
+      await savePrivateKey(privatekey, pubkey);
     } finally {
       if (saved === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = saved;
     }
 
-    const before = [..._store.values()];
+    const r = await runCli(["ring", "init", "--output", "json"], {
+      ...env,
+      ...MOCK_ENV_DMK,
+      WALLET_PASS: "test-password",
+    });
+    expect(r.exitCode, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+    expect([..._store.values()][0]).toMatch(/^ENC:/);
+
+    process.env.XDG_STATE_HOME = dir;
+    try {
+      const session = await Session.read();
+      expect(session.passwordSalt).toBeDefined();
+      const wrappingKey = await deriveWrappingKey("test-password", session.passwordSalt!);
+      await expect(loadMemberCredentials(wrappingKey)).resolves.toEqual({
+        privatekey,
+        pubkey,
+      });
+    } finally {
+      if (saved === undefined) delete process.env.XDG_STATE_HOME;
+      else process.env.XDG_STATE_HOME = saved;
+    }
+  });
+});
+
+describe("ring init — encrypted credentials without trustchain metadata", () => {
+  const { dir, env, cleanup } = makeTmpDir();
+  afterAll(cleanup);
+
+  it("reuses the persisted password salt to unlock the credential", async () => {
+    const { deriveWrappingKey } = await import("../../key-ring/crypto");
+    const { Session } = await import("../../session/session-store");
+    const passwordSalt = "0".repeat(32);
+    const saved = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = dir;
+    try {
+      _store.clear();
+      const session = Session.from([]);
+      session.setPasswordSalt(passwordSalt);
+      session.write();
+      const wrappingKey = await deriveWrappingKey("test-password", passwordSalt);
+      await savePrivateKey("mock-private-key-auth", "mock-pub-key-auth", wrappingKey);
+    } finally {
+      if (saved === undefined) delete process.env.XDG_STATE_HOME;
+      else process.env.XDG_STATE_HOME = saved;
+    }
+
+    const r = await runCli(["ring", "init", "--output", "json"], {
+      ...env,
+      ...MOCK_ENV_DMK,
+      WALLET_PASS: "test-password",
+    });
+
+    expect(r.exitCode, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+    expect(await readSessionPasswordSalt(dir)).toBe(passwordSalt);
+  });
+});
+
+describe("ring init — unsecure recovery from stale password metadata", () => {
+  const { dir, env, cleanup } = makeTmpDir();
+  afterAll(cleanup);
+
+  it("clears the password salt after creating a plaintext credential", async () => {
+    const { Session } = await import("../../session/session-store");
+    const saved = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = dir;
+    try {
+      _store.clear();
+      const session = Session.from([]);
+      session.setPasswordSalt("0".repeat(32));
+      session.write();
+    } finally {
+      if (saved === undefined) delete process.env.XDG_STATE_HOME;
+      else process.env.XDG_STATE_HOME = saved;
+    }
+
     const r = await runCli(["ring", "init", "--unsecure-no-password", "--output", "json"], {
       ...env,
       ...MOCK_ENV_DMK,
     });
-    expect(r.exitCode).toBe(1);
-    expect(r.stdout).toMatch(/already exists in the OS keychain/i);
-    expect([..._store.values()]).toEqual(before); // stray key untouched
+
+    expect(r.exitCode, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+    expect(await readSessionPasswordSalt(dir)).toBeUndefined();
   });
 });
 
@@ -399,8 +486,6 @@ describe("ring — CRLF-stored keychain entry", () => {
 
   // Regression guard for a bare split("\n"), which left a trailing \r on the private-key line.
   it("loadMemberCredentials strips \\r from a CRLF-joined entry", async () => {
-    const { savePrivateKey, loadMemberCredentials } = await import("../../key-ring/keychain");
-
     const saved = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = dir;
     try {
@@ -437,7 +522,6 @@ describe("ring — password-protected keychain entry decode errors", () => {
   }
 
   it("reports corruption (not a wrong password) for a non-hex ENC payload", async () => {
-    const { savePrivateKey, loadMemberCredentials } = await import("../../key-ring/keychain");
     const { deriveWrappingKey } = await import("../../key-ring/crypto");
     await withStateDir(async () => {
       _store.clear();
@@ -451,7 +535,6 @@ describe("ring — password-protected keychain entry decode errors", () => {
   });
 
   it("reports a wrong password when the ENC payload is valid hex but does not decrypt", async () => {
-    const { savePrivateKey, loadMemberCredentials } = await import("../../key-ring/keychain");
     const { deriveWrappingKey } = await import("../../key-ring/crypto");
     await withStateDir(async () => {
       _store.clear();
@@ -464,17 +547,16 @@ describe("ring — password-protected keychain entry decode errors", () => {
   });
 });
 
-describe("ring destroy — stray key with no trustchain (local-only recovery)", () => {
+describe("ring destroy — auth-only credential with no trustchain", () => {
   const { dir, env, cleanup } = makeTmpDir();
   afterAll(cleanup);
 
-  it("wipes the stray local key and unblocks a fresh init", async () => {
+  it("wipes the local credential and unblocks a fresh init", async () => {
     _store.clear();
-    const { savePrivateKey } = await import("../../key-ring/keychain");
     const saved = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = dir; // pin the keychain account to this temp dir
     try {
-      await savePrivateKey("aa".repeat(32), "bb".repeat(33)); // stray key, no trustchain on disk
+      await savePrivateKey("aa".repeat(32), "bb".repeat(33));
     } finally {
       if (saved === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = saved;
@@ -483,7 +565,7 @@ describe("ring destroy — stray key with no trustchain (local-only recovery)", 
 
     const r = await runCliWithStdin(["ring", "destroy"], env, ["destroy"]);
     expect(r.exitCode, r.stderr).toBe(0);
-    expect([..._store.values()]).toHaveLength(0); // stray key wiped locally
+    expect([..._store.values()]).toHaveLength(0);
 
     // init now succeeds — the recovery path `init` advertised actually works.
     const init = await runCli(["ring", "init", "--name", "recovered", "--unsecure-no-password"], {
@@ -491,6 +573,33 @@ describe("ring destroy — stray key with no trustchain (local-only recovery)", 
       ...MOCK_ENV_DMK,
     });
     expect(init.exitCode, init.stderr).toBe(0);
+  });
+});
+
+describe("ring destroy — unavailable keychain", () => {
+  const { dir, env, cleanup } = makeTmpDir();
+  afterAll(cleanup);
+
+  it("surfaces the read failure without deleting an auth-only credential", async () => {
+    _store.clear();
+    const saved = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = dir;
+    try {
+      await savePrivateKey("aa".repeat(32), "bb".repeat(33));
+    } finally {
+      if (saved === undefined) delete process.env.XDG_STATE_HOME;
+      else process.env.XDG_STATE_HOME = saved;
+    }
+
+    inMemoryMemberCredentialRepository.setReadError(new Error("Keychain is locked"));
+    try {
+      const r = await runCli(["ring", "destroy", "--output", "json"], env);
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toMatch(/keychain is locked/i);
+      expect(_store.size).toBe(1);
+    } finally {
+      inMemoryMemberCredentialRepository.setReadError(undefined);
+    }
   });
 });
 
@@ -568,10 +677,7 @@ describe("ring destroy — corrupt keychain entry with a trustchain (local-wipe 
 describe("ring destroy — transient remote failure keeps the local key", () => {
   const { env, cleanup } = makeTmpDir();
   afterAll(() => {
-    // Undo this block's lkrp-sdk module mock. mock.restore() is all-or-nothing, so it also drops the
-    // file-wide keychain mock — re-install it so the suite doesn't depend on this block running last.
     mock.restore();
-    installKeychainMock();
     cleanup();
   });
 
@@ -616,7 +722,6 @@ async function seedInitializedRing(dir: string): Promise<void> {
   );
   // savePrivateKey hashes the account name from XDG_STATE_HOME, so pin it to this temp dir (matching
   // the env passed to runCli) before saving.
-  const { savePrivateKey } = await import("../../key-ring/keychain");
   const saved = process.env.XDG_STATE_HOME;
   process.env.XDG_STATE_HOME = dir;
   try {
@@ -630,10 +735,7 @@ async function seedInitializedRing(dir: string): Promise<void> {
 describe("ring destroy — ejected member wipes locally", () => {
   const { dir, env, cleanup } = makeTmpDir();
   afterAll(() => {
-    // See the transient-failure block: mock.restore() is all-or-nothing, so re-install the file-wide
-    // keychain mock afterwards.
     mock.restore();
-    installKeychainMock();
     cleanup();
   });
 
@@ -665,7 +767,6 @@ describe("ring encrypt/decrypt — closed application stream gives reactivation 
   const { dir, env, cleanup } = makeTmpDir();
   afterAll(() => {
     mock.restore();
-    installKeychainMock();
     cleanup();
   });
 
@@ -689,8 +790,12 @@ describe("ring encrypt/decrypt — closed application stream gives reactivation 
     const saved = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = dir; // pin the session dir + keychain account to this temp dir
     try {
-      await expect(loadDomainKey("mykey")).rejects.toThrow(/deactivated/i);
-      await expect(loadDomainKey("mykey")).rejects.toThrow(/ring init/i);
+      await expect(
+        withInMemoryMemberCredentialRepository(() => loadDomainKey("mykey")),
+      ).rejects.toThrow(/deactivated/i);
+      await expect(
+        withInMemoryMemberCredentialRepository(() => loadDomainKey("mykey")),
+      ).rejects.toThrow(/ring init/i);
     } finally {
       if (saved === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = saved;
@@ -750,7 +855,6 @@ describe("ring destroy — non-destructive deactivation keeps the ring but wipes
   const { dir, env, cleanup } = makeTmpDir();
   afterAll(() => {
     mock.restore();
-    installKeychainMock();
     cleanup();
   });
 

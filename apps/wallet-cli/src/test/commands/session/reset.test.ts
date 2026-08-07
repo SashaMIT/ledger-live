@@ -1,9 +1,16 @@
 import { describe, it, expect, afterEach } from "bun:test";
+import { initMemberCredentials } from "@ledgerhq/ledger-key-ring-protocol/utils";
 import { join } from "node:path";
 import { writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { YAML } from "bun";
+import { savePrivateKey } from "../../../key-ring/keychain";
+import { deriveWrappingKey } from "../../../key-ring/crypto";
 import { runCli } from "../../helpers/cli-runner";
 import { makeSessionDir } from "../../helpers/session-fixture";
+import {
+  inMemoryMemberCredentialRepository,
+  withInMemoryMemberCredentialRepository,
+} from "../../helpers/in-memory-member-credential-repository";
 
 const SAMPLE_ENTRIES = [
   {
@@ -62,6 +69,32 @@ describe("session reset — human", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toMatch(/no accounts/i);
   });
+
+  it("preserves an auth-only member credential", async () => {
+    const fixture = makeSessionDir(SAMPLE_ENTRIES);
+    cleanup = fixture.cleanup;
+    const previousStateDir = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = fixture.env.XDG_STATE_HOME;
+    inMemoryMemberCredentialRepository.clear();
+    try {
+      const memberCredentials = initMemberCredentials();
+      await withInMemoryMemberCredentialRepository(() =>
+        savePrivateKey(memberCredentials.privatekey, memberCredentials.pubkey),
+      );
+    } finally {
+      if (previousStateDir === undefined) {
+        delete process.env.XDG_STATE_HOME;
+      } else {
+        process.env.XDG_STATE_HOME = previousStateDir;
+      }
+    }
+
+    const { exitCode, stderr } = await runCli(["session", "reset"], fixture.env);
+
+    expect(exitCode).toBe(0);
+    expect(stderr).not.toMatch(/remote teardown|metadata is missing/i);
+    expect(inMemoryMemberCredentialRepository.entries.size).toBe(1);
+  });
 });
 
 describe("session reset — json", () => {
@@ -113,6 +146,40 @@ describe("session reset — corrupt file recovery", () => {
     expect(exitCode).toBe(0);
     const session = await readSessionFile(fixture.env.XDG_STATE_HOME);
     expect(session).toEqual({ accounts: [] });
+  });
+
+  it("does not reset invalid YAML when the password salt protects a stored credential", async () => {
+    const fixture = makeSessionDir([]);
+    cleanup = fixture.cleanup;
+    const previousStateDir = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = fixture.env.XDG_STATE_HOME;
+    inMemoryMemberCredentialRepository.clear();
+    try {
+      const wrappingKey = await deriveWrappingKey("test-password", "0".repeat(32));
+      const memberCredentials = initMemberCredentials();
+      await withInMemoryMemberCredentialRepository(() =>
+        savePrivateKey(memberCredentials.privatekey, memberCredentials.pubkey, wrappingKey),
+      );
+    } finally {
+      if (previousStateDir === undefined) {
+        delete process.env.XDG_STATE_HOME;
+      } else {
+        process.env.XDG_STATE_HOME = previousStateDir;
+      }
+    }
+    writeFileSync(
+      join(fixture.env.XDG_STATE_HOME, "ledger-wallet-cli", "session.yaml"),
+      ": : :\n\t- [",
+    );
+
+    const { exitCode, stdout } = await runCli(
+      ["session", "reset", "--output", "json"],
+      fixture.env,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toMatch(/password-protected/i);
+    expect(inMemoryMemberCredentialRepository.entries.size).toBe(1);
   });
 
   it("recovers a valid-YAML file with a malformed trustchain without throwing", async () => {

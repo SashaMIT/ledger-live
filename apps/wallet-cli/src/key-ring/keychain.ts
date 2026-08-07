@@ -1,9 +1,11 @@
-import { Entry } from "@napi-rs/keyring";
+import type { MemberCredentials } from "@ledgerhq/ledger-key-ring-protocol/types";
+import { initMemberCredentials } from "@ledgerhq/ledger-key-ring-protocol/utils";
 import { createHash } from "node:crypto";
 import { stateDir } from "@bunli/utils";
 import { APP_NAME } from "../session/session-store";
+import { withMemberCredentialLock } from "./credential-lock";
 import { pubkeyFromPrivatekey, encryptData, decryptData, hexToBytes } from "./crypto";
-import type { MemberCredentials } from "@ledgerhq/ledger-key-ring-protocol/types";
+import { getMemberCredentialEntry } from "./member-credential-repository";
 
 const SERVICE = APP_NAME;
 const ENC_PREFIX = "ENC:";
@@ -32,7 +34,7 @@ function keychainAccount(): string {
 }
 
 function getEntry() {
-  return new Entry(SERVICE, keychainAccount());
+  return getMemberCredentialEntry(SERVICE, keychainAccount());
 }
 
 /**
@@ -59,12 +61,7 @@ export async function savePrivateKey(
 export async function loadMemberCredentials(
   wrappingKey?: CryptoKey,
 ): Promise<MemberCredentials | null> {
-  let stored: string | null;
-  try {
-    stored = getEntry().getPassword();
-  } catch {
-    return null;
-  }
+  const stored = getEntry().getPassword();
   if (!stored) return null;
 
   // Split CRLF-tolerantly: a keychain entry written on Windows uses \r\n, and trim() only strips the
@@ -114,6 +111,28 @@ export async function loadMemberCredentials(
   return { privatekey, pubkey };
 }
 
+type GetOrCreateMemberCredentialsOptions = {
+  wrappingKey?: CryptoKey;
+  createMemberCredentials?: () => MemberCredentials | Promise<MemberCredentials>;
+  beforePersistCreated?: () => void | Promise<void>;
+};
+
+export async function getOrCreateMemberCredentials({
+  wrappingKey,
+  createMemberCredentials = initMemberCredentials,
+  beforePersistCreated,
+}: GetOrCreateMemberCredentialsOptions = {}): Promise<MemberCredentials> {
+  return withMemberCredentialLock(async () => {
+    const existing = await loadMemberCredentials(wrappingKey);
+    if (existing) return existing;
+
+    const created = await createMemberCredentials();
+    await beforePersistCreated?.();
+    await savePrivateKey(created.privatekey, created.pubkey, wrappingKey);
+    return created;
+  });
+}
+
 export function deletePrivateKey(): boolean {
   try {
     // "deleted" and "already absent" both satisfy the postcondition (no key remains), so collapse
@@ -128,9 +147,9 @@ export function deletePrivateKey(): boolean {
 
 /** Whether a member private key is present in the OS keychain for this state dir. */
 export function hasStoredKey(): boolean {
-  try {
-    return getEntry().getPassword() != null;
-  } catch {
-    return false;
-  }
+  return getEntry().getPassword() != null;
+}
+
+export function isStoredKeyPasswordProtected(): boolean {
+  return getEntry().getPassword()?.trimStart().startsWith(ENC_PREFIX) ?? false;
 }

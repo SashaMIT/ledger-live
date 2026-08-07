@@ -1,13 +1,17 @@
 import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit";
 import { featureFlagsReducer, setOverride, type FeatureFlagsState } from "@shared/feature-flags";
 import { authEnvironmentReducer, setAuthEnvironment, type AuthEnvironmentState } from "./data";
-import { authApiExtra } from "./api";
+import { authApiExtraWithoutFeatureFlags, authApiExtra } from "./api";
 import { AuthProviderUnavailableError } from "./errors";
 import type { AuthProvider } from "./types";
 
 type State = {
   authEnvironment: AuthEnvironmentState;
   featureFlags: FeatureFlagsState;
+};
+
+type FlaglessState = {
+  authEnvironment: AuthEnvironmentState;
 };
 
 const EXPECTED_TOKEN = { accessToken: "foo", tokenType: "Bearer" };
@@ -20,6 +24,32 @@ describe("authApiExtra", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it("should always authenticate when no feature flag is configured", async () => {
+    const listenerMiddleware = createListenerMiddleware<FlaglessState>();
+    const { authProvider } = authApiExtraWithoutFeatureFlags({
+      startListening: listenerMiddleware.startListening,
+      providerParams: undefined,
+      createAuthProvider,
+    });
+    const store = configureStore({
+      reducer: {
+        authEnvironment: authEnvironmentReducer,
+      },
+      middleware: getDefaultMiddleware =>
+        getDefaultMiddleware().prepend(listenerMiddleware.middleware),
+    });
+
+    expect(() => authProvider.withToken({ queryFn })).toThrow(AuthProviderUnavailableError);
+
+    store.dispatch(setAuthEnvironment("PROD"));
+    await authProvider.withToken({ queryFn });
+
+    expect(createAuthProvider).toHaveBeenCalledTimes(1);
+    expect(createAuthProvider).toHaveBeenCalledWith("PROD", undefined);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(queryFn).toHaveBeenCalledWith(EXPECTED_TOKEN);
   });
 
   it("should bypass authentication for unrelated actions and the other platform flag", async () => {

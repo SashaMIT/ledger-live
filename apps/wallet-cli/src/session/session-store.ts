@@ -193,6 +193,10 @@ export class Session {
     this._passwordSalt = salt;
   }
 
+  clearPasswordSalt(): void {
+    this._passwordSalt = undefined;
+  }
+
   setTrustchain(t: TrustchainMeta): void {
     this._trustchain = t;
   }

@@ -1,4 +1,4 @@
-import type { TypedStartListening } from "@reduxjs/toolkit";
+import type { AnyListenerPredicate, TypedStartListening } from "@reduxjs/toolkit";
 import { selectFeature, type FeatureId, type WithFeatureFlags } from "@shared/feature-flags";
 import {
   authEnvironmentSelector,
@@ -15,21 +15,43 @@ export interface AuthApiExtra {
 
 export type AuthFeatureId = Extract<FeatureId, "lwdAuth" | "lwmAuth">;
 
-export function authApiExtra<State extends StateWithAuthEnvironment, ProviderParams>({
-  startListening,
-  authFeatureId,
-  providerParams,
-  createAuthProvider,
-}: AuthApiExtraOptions<State, ProviderParams>): AuthApiExtra {
-  let authEnabled = false;
+export function authApiExtra<
+  State extends StateWithAuthEnvironment & WithFeatureFlags,
+  ProviderParams,
+>(options: FeatureFlaggedAuthApiExtraOptions<State, ProviderParams>): AuthApiExtra {
+  return createAuthApiExtra(options, {
+    selectEnabled: state => !!state && selectFeature(state, options.authFeatureId).enabled,
+    predicate: action =>
+      action.type.startsWith("featureFlags/") || setAuthEnvironment.match(action),
+  });
+}
+
+export function authApiExtraWithoutFeatureFlags<
+  State extends StateWithAuthEnvironment,
+  ProviderParams,
+>(options: AuthApiExtraOptions<State, ProviderParams>): AuthApiExtra {
+  return createAuthApiExtra(options, {
+    selectEnabled: () => true,
+    predicate: action => setAuthEnvironment.match(action),
+  });
+}
+
+function createAuthApiExtra<State extends StateWithAuthEnvironment, ProviderParams>(
+  {
+    startListening,
+    providerParams,
+    createAuthProvider,
+  }: AuthApiExtraOptions<State, ProviderParams>,
+  mode: AuthMode<State>,
+): AuthApiExtra {
+  let authEnabled = mode.selectEnabled();
   let provider: AuthProvider | undefined;
 
   startListening({
-    predicate: action =>
-      action.type.startsWith("featureFlags/") || setAuthEnvironment.match(action),
+    predicate: mode.predicate,
     effect(_action, listenerApi) {
       const state = listenerApi.getState();
-      authEnabled = selectFeature(state, authFeatureId).enabled;
+      authEnabled = mode.selectEnabled(state);
       if (!authEnabled || provider) return;
       const environment = authEnvironmentSelector(state);
       if (environment) {
@@ -51,11 +73,22 @@ export function authApiExtra<State extends StateWithAuthEnvironment, ProviderPar
 
 export interface AuthApiExtraOptions<State extends StateWithAuthEnvironment, ProviderParams> {
   startListening: TypedStartListening<State>;
-  authFeatureId: AuthFeatureId;
   providerParams: ProviderParams;
   createAuthProvider(environment: AuthEnvironment, providerParams: ProviderParams): AuthProvider;
 }
 
-interface StateWithAuthEnvironment extends WithFeatureFlags {
+export type FeatureFlaggedAuthApiExtraOptions<
+  State extends StateWithAuthEnvironment & WithFeatureFlags,
+  ProviderParams,
+> = AuthApiExtraOptions<State, ProviderParams> & {
+  authFeatureId: AuthFeatureId;
+};
+
+type AuthMode<State> = {
+  predicate: AnyListenerPredicate<State>;
+  selectEnabled(state?: State): boolean;
+};
+
+interface StateWithAuthEnvironment {
   authEnvironment: AuthEnvironmentState;
 }

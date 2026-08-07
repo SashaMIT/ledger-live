@@ -3,6 +3,8 @@ import { MockServer } from "../../helpers/mock-server";
 import { runCli } from "../../helpers/cli-runner";
 import { makeSessionDir } from "../../helpers/session-fixture";
 import { ETH_DESCRIPTOR } from "../../helpers/constants";
+import { KEYCLOAK_TOKEN, makeAuthRoutes } from "../../helpers/auth-routes";
+import { inMemoryMemberCredentialRepository } from "../../helpers/in-memory-member-credential-repository";
 
 /** Minimal `RawQuote` row for `/quote` — enough for `normalizeQuote` + `buildQuoteDetails`. */
 const MOCK_QUOTE_ROW = {
@@ -37,7 +39,9 @@ const MOCK_PROVIDER_ROW = {
 };
 
 describe("quote command", () => {
+  let quoteAuthorization: string | null = null;
   const server = new MockServer([
+    ...makeAuthRoutes(),
     {
       method: "GET",
       match: /\/v1\/partners(\?|$)/,
@@ -51,7 +55,10 @@ describe("quote command", () => {
     {
       method: "GET",
       match: /\/quote(\?|$)/,
-      response: [MOCK_QUOTE_ROW],
+      handler: request => {
+        quoteAuthorization = request.headers.get("authorization");
+        return [MOCK_QUOTE_ROW];
+      },
     },
   ]);
 
@@ -60,6 +67,7 @@ describe("quote command", () => {
 
   let fixture: ReturnType<typeof makeSessionDir>;
   beforeEach(() => {
+    quoteAuthorization = null;
     fixture = makeSessionDir([{ label: "ethereum-1", descriptor: ETH_DESCRIPTOR }]);
   });
   afterEach(() => {
@@ -67,6 +75,7 @@ describe("quote command", () => {
   });
 
   it("human output: prints quote summary", async () => {
+    const credentialCountBefore = inMemoryMemberCredentialRepository.entries.size;
     const { stdout, exitCode, stderr } = await runCli(
       [
         "swap",
@@ -89,9 +98,12 @@ describe("quote command", () => {
     expect(stdout).toMatch(/ethereum/i);
     expect(stdout).toMatch(/bitcoin/i);
     expect(stdout).toMatch(/paraswap/i);
+    expect(quoteAuthorization).toBe(`Bearer ${KEYCLOAK_TOKEN}`);
+    expect(inMemoryMemberCredentialRepository.entries.size).toBe(credentialCountBefore + 1);
   });
 
   it("json output: returns a valid swap quote envelope", async () => {
+    const credentialCountBefore = inMemoryMemberCredentialRepository.entries.size;
     const { stdout, exitCode, stderr } = await runCli(
       [
         "swap",
@@ -119,6 +131,7 @@ describe("quote command", () => {
     expect(Array.isArray(data.quotes)).toBe(true);
     expect(data.quotes.length).toBeGreaterThanOrEqual(1);
     expect(data.quotes[0].provider).toBe("paraswap");
+    expect(inMemoryMemberCredentialRepository.entries.size).toBe(credentialCountBefore + 1);
   });
 
   it("rejects swap currencies outside wallet-cli supported list", async () => {

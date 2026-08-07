@@ -1,8 +1,10 @@
 export {
   authApiExtra,
+  authApiExtraWithoutFeatureFlags,
   type AuthApiExtra,
   type AuthApiExtraOptions,
   type AuthFeatureId,
+  type FeatureFlaggedAuthApiExtraOptions,
 } from "./api";
 
 export { createAuthenticatedBaseQuery } from "./createAuthenticatedBaseQuery";

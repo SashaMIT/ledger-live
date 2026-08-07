@@ -65,7 +65,7 @@ Supplying `refreshAndRetryWhen` replaces the default predicate.
 Only match responses that definitively indicate an authentication failure. Retried
 mutations must be idempotent or use idempotency keys to avoid duplicate side effects.
 
-Use `authApiExtra` to provide a stable `authProvider` through RTK Query's
+Use `authApiExtra` to provide a feature-gated, stable `authProvider` through RTK Query's
 [`api.extra`](https://redux-toolkit.js.org/rtk-query/api/fetchBaseQuery#prepareheaders)
 ([Redux thunk `extraArgument`](https://redux-toolkit.js.org/api/getDefaultMiddleware#customizing-the-included-middleware)):
 
@@ -79,8 +79,8 @@ const store = configureStore({
       thunk: {
         extraArgument: {
           ...authApiExtra({
-            startListening: listenerMiddleware.startListening,
             authFeatureId: "lwdAuth",
+            startListening: listenerMiddleware.startListening,
             providerParams: { provider: identityProvider },
             createAuthProvider: (environment, providerParams) =>
               new AuthSDK(getAuthConfig(environment), providerParams),
@@ -91,18 +91,24 @@ const store = configureStore({
 });
 ```
 
-The facade calls queries without a token while authentication is disabled. Once
-authentication is enabled and an environment is selected, it creates and caches
-the injected `AuthProvider`. `AuthSDK` from `@ledgerhq/ledger-auth` is one concrete
-implementation behind this thunk contract.
+The facade calls queries without a token while the selected feature is disabled.
+Once authentication is enabled and an environment is selected, it creates and
+caches the injected `AuthProvider`. The typed ID selects either `lwdAuth` or
+`lwmAuth` from `@shared/feature-flags`, so the Redux state must include its
+`featureFlags` slice.
+
+Always-on consumers use `authApiExtraWithoutFeatureFlags` with the same options
+except `authFeatureId`. Their Redux state only needs `authEnvironment`, and
+authenticated queries become available as soon as the app publishes that
+environment.
+
+`AuthSDK` from `@ledgerhq/ledger-auth` is one concrete implementation behind this
+thunk contract.
 
 No initialization action is required: the integration reads the complete state
-whenever the auth environment or feature flags change, regardless of which action
-arrives first. Apps must publish the auth environment before starting authenticated
-queries.
-
-The typed `authFeatureId` selects either `lwdAuth` or `lwmAuth` from
-`@shared/feature-flags`; the Redux state must include its `featureFlags` slice.
+whenever the auth environment or configured feature flag changes, regardless of
+which action arrives first. Apps must publish the auth environment before starting
+authenticated queries.
 
 ## Scope
 

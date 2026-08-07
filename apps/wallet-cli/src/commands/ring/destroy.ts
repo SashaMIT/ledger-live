@@ -136,9 +136,8 @@ async function performRemoteDestroy(
   }
 }
 
-// No trustchain but a stray keychain key (e.g. after `session reset` on a corrupt file): no remote
-// to authenticate, so local-wipe — the recovery path `ring init` points here for.
-async function destroyStrayKey(session: Session, out: CommandOutput): Promise<void> {
+// Without trustchain metadata, the shared auth/ring credential has no remote application to tear down.
+async function destroyLocalCredential(session: Session, out: CommandOutput): Promise<void> {
   if (!hasStoredKey()) {
     throw new Error("Nothing to destroy — Ledger Key Ring is not initialized.");
   }
@@ -177,7 +176,7 @@ export default defineCommand({
       const session = await Session.read();
       const trustchainMeta = session.trustchain;
       if (!trustchainMeta) {
-        await destroyStrayKey(session, out);
+        await destroyLocalCredential(session, out);
         return;
       }
 
