@@ -247,6 +247,7 @@ export default class SendPage {
   @Step("Choose fee strategy")
   async chooseFeeStrategy(fee?: string) {
     if (fee) {
+      // QAA-1458: container omitted, and matching by TEXT makes it locale-dependent on top.
       await scrollToText(fee);
       const feeBtn = this.feeStrategy(fee);
       await tapByElement(feeBtn);

@@ -93,6 +93,9 @@ export default class CommonPage {
         await waitForElementById(`asset-detail-scroll-view-${currencyId}`);
       }
       const itemId = `asset-detail-address-item-${accountId}`;
+      // QAA-1458: container is `undefined` whenever currencyId is not passed, which silently means
+      // "guess the scrollable by type" — the caller cannot tell that one argument changes the
+      // targeting strategy.
       const scrollViewId = currencyId ? `asset-detail-scroll-view-${currencyId}` : undefined;
       await scrollToId(itemId, scrollViewId);
       await tapByElement(getElementById(itemId));

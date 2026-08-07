@@ -21,8 +21,12 @@ export default class TopBarSearchPage {
     await retryUntilTimeout(async () => {
       if (await IsIdPresent(this.screenId)) return;
       await tapById(this.topBarSearchButtonId);
+      // QAA-1458: checkVisibility:false on a native element with no visibility check afterwards, so
+      // this only proves the search screen EXISTS in the tree — it may still be off-screen or
+      // covered, and the next interaction is the one that discovers it.
       await waitForElementById(this.screenId, 5000, { checkVisibility: false });
     });
+    // QAA-1458: same — native, no compensating visibility assertion.
     await waitForElementById(this.defaultSectionsId, undefined, {
       errorElementId: this.defaultsErrorId,
       checkVisibility: false,
@@ -52,6 +56,8 @@ export default class TopBarSearchPage {
   @Step("Search for $0")
   async searchFor(query: string) {
     await typeTextById(this.searchInputId, query, false);
+    // QAA-1458: native, no compensating visibility assertion — and a 60s ceiling, so when results
+    // never render this costs a full minute before failing.
     await waitForElementById(this.searchResultsId, 60000, {
       checkVisibility: false,
     });
@@ -65,6 +71,8 @@ export default class TopBarSearchPage {
   @Step("Expect first search result to be $0")
   async expectFirstResult(currencyId: string) {
     const expectedId = this.marketItemId(currencyId);
+    // QAA-1458: native, and nothing after this asserts the result is actually visible — the test
+    // can pass on a result that exists in the tree but is never shown to a user.
     await waitForElementById(expectedId, undefined, { checkVisibility: false });
     const firstResultId = await getIdByRegexp(this.marketResultRegExp, 0);
     jestExpect(firstResultId).toBe(expectedId);

@@ -114,6 +114,8 @@ export default class PortfolioPage {
   @Step("Expect asset row to have the correct counter value")
   async expectAssetRowCounterValue(asset: string, counterValue: string) {
     if (await isAggregatedAssetsEnabled()) {
+      // QAA-1458: container omitted here but passed in the else branch below — the same method
+      // scrolls a known list in one flag state and a guessed one in the other.
       await scrollToId(this.assetItemCountervalueId(asset));
       const text = await getTextOfElement(this.assetItemCountervalueId(asset));
       jestExpect(text).toContain(counterValue);
@@ -219,14 +221,18 @@ export default class PortfolioPage {
   @Step("Check asset allocation section")
   async checkAssetAllocationSection() {
     if (await isAssetSectionEnabled()) {
+      // QAA-1458: container omitted (the target itself is fine — a single-row Subheader).
       await scrollToId(this.cryptosSectionHeaderId);
       await detoxExpect(getElementById(this.cryptosSectionHeaderId)).toBeVisible();
     } else {
+      // QAA-1458: container omitted.
       await scrollToId(this.showAllAssetsButton);
       const assetsCount = await countElementsById(this.assetItemRegExp);
       jestExpect(assetsCount).toBeLessThanOrEqual(5);
       await detoxExpect(getElementById(this.showAllAssetsButton)).toBeVisible();
       await tapById(this.showAllAssetsButton);
+      // QAA-1458: countElementsById caps at the rows that fit the viewport, so this can read ≤5 on
+      // a full list and fail even though the app is correct. Wants an existence count.
       jestExpect(await countElementsById(this.assetItemRegExp)).toBeGreaterThan(5);
     }
   }
@@ -241,6 +247,8 @@ export default class PortfolioPage {
       await scrollToId(this.showAllAccountsButton, this.accountsListView, 400);
       jestExpect(await countElementsById(app.common.accountItemNameRegExp)).toBeLessThanOrEqual(5);
       await this.tapShowAllAccountsButton();
+      // QAA-1458: same visible-count trap as checkAssetAllocationSection — a full accounts list
+      // longer than the viewport reads as ≤5 and false-fails. Wants an existence count.
       jestExpect(await countElementsById(app.common.accountItemNameRegExp)).toBeGreaterThan(5);
       await this.tapAddNewOrExistingAccountButton();
       await app.addAccount.importWithYourLedger();
@@ -260,12 +268,18 @@ export default class PortfolioPage {
   @Step("Navigate asset Page")
   async goToSpecificAsset(currencyName: string) {
     if (!(await isAssetSectionEnabled())) {
+      // QAA-1458: worst scroll call in the suite — two defects at once. No container, so it falls
+      // back to the first scrollable by type. And "AssetsList" is used by TWO components: a
+      // FlashList (Assets/components/AssetsListView) and a plain <Flex>{...map()}</Flex>
+      // (AssetsShortListView). This legacy branch hits the plain one, whose own height is the sum
+      // of its rows, so it is taller than the viewport and can never reach the 75% gate.
       await scrollToId(this.assetsListId);
       if (await IsIdVisible(this.showAllAssetsButton)) {
         await tapById(this.showAllAssetsButton);
       }
     }
     if (await isAggregatedAssetsEnabled()) {
+      // QAA-1458: container omitted in this branch only; the else branch names it.
       await scrollToId(this.assetItemId(currencyName));
     } else {
       await scrollToId(this.assetItemId(currencyName), this.accountsListView);
@@ -278,9 +292,12 @@ export default class PortfolioPage {
     await scrollToId(this.transactionHistorySectionTitleId, this.accountsListView);
     await detoxExpect(getElementById(this.transactionHistorySectionTitleId)).toBeVisible();
     jestExpect(await countElementsById(this.operationRowDate)).toBeLessThanOrEqual(3);
+    // QAA-1458: 2000px per step with no stated reason. Large steps overshoot small lists, so the
+    // target can be skipped past and only found on the direction flip.
     await scrollToId(this.seeAllTransactionsButton, this.accountsListView, 2000, "down");
     await detoxExpect(getElementById(this.seeAllTransactionsButton)).toBeVisible();
     await tapById(this.seeAllTransactionsButton);
+    // QAA-1458: visible-count trap again — a full history longer than the viewport reads as ≤3.
     jestExpect(await countElementsById(this.operationRowDate)).toBeGreaterThan(3);
   }
 
@@ -331,6 +348,8 @@ export default class PortfolioPage {
 
   @Step("Expect market banner to be visible")
   async expectMarketBannerVisible(direction: "up" | "down" = "down") {
+    // QAA-1458: the container is deliberately `undefined` in one flag state, which silently means
+    // "guess the scrollable by type". A reader sees a named variable and assumes it is always set.
     const scrollViewId = (await isAggregatedAssetsEnabled()) ? undefined : this.accountsListView;
     await scrollToId(this.marketBannerTitle, scrollViewId, undefined, direction);
     await detoxExpect(getElementById(this.marketBannerList)).toBeVisible();
@@ -376,6 +395,8 @@ export default class PortfolioPage {
 
   @Step("Swipe market banner to view all")
   async swipeMarketBannerToViewAll() {
+    // QAA-1458: 1000px horizontal, no stated reason. Horizontal scroll on Android also takes the
+    // engine's swipe fallback rather than a real scroll, so the distance is not what it looks like.
     await scrollToId(this.marketBannerViewAll, this.marketBannerList, 1000, "right");
   }
 
@@ -556,6 +577,8 @@ export default class PortfolioPage {
 
   @Step("Tap cryptos section title")
   async tapCryptosSectionTitle() {
+    // QAA-1458: scrolls to an unrelated element (the transfer button) purely to position the list,
+    // then taps a different one without asserting it is reachable. 150px is unexplained.
     await scrollToId(this.quickActionTransferButtonV4, this.accountsListView, 150, "up");
     await tapById(this.cryptosSectionHeaderId);
   }
@@ -563,6 +586,8 @@ export default class PortfolioPage {
   @Step("Tap stablecoins section title")
   async tapStablecoinsSectionTitle() {
     await waitForElementById(this.accountsListView);
+    // QAA-1458: 700px per step, unexplained and inconsistent with the 150px used one method above
+    // for the same list.
     await scrollToId(this.stablecoinsSectionHeaderId, this.accountsListView, 700, "down");
     await detoxExpect(getElementById(this.stablecoinsSectionHeaderId)).toBeVisible();
     await tapById(this.stablecoinsSectionHeaderId);

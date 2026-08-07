@@ -126,6 +126,9 @@ export const NativeElementHelpers = {
     return NativeElementHelpers.waitForElement(element(by.text(text)), timeout, options);
   },
 
+  // QAA-1458: never throws — it resolves `false` when the element is still visible, and all 6
+  // callers discard the boolean. So "wait for this to disappear" silently succeeds when it never
+  // disappeared. See addAccount.drawer.ts:finishAccountsDiscovery for the concrete casualty.
   async waitForElementNotVisible(id: string | RegExp, timeout = DEFAULT_TIMEOUT): Promise<boolean> {
     const el = element(by.id(id));
 
@@ -142,6 +145,11 @@ export const NativeElementHelpers = {
     }
   },
 
+  // QAA-1458: counts VISIBLE elements, not existing ones, and stops at the first index that is not
+  // ≥75% visible — so it silently under-counts anything off-screen and caps at "however many rows
+  // fit the viewport". `catch {}` also swallows real Detox errors as "no more elements". The
+  // recursion calls the global rather than the method, so it breaks under any global override.
+  // Callers wanting an exact total should use countElements(getElementsById(...)) instead.
   async countElementsById(id: string | RegExp, index = 0): Promise<number> {
     try {
       await detoxExpect(element(by.id(id)).atIndex(index)).toBeVisible();

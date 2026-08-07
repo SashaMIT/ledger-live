@@ -34,6 +34,8 @@ describe("Add account", () => {
 
     await app.addAccount.addAccountAtIndex(`${Currency.ALEO.name} 1`, Currency.ALEO.id, 0);
 
+    // QAA-1458: the only checkVisibility:false in a spec rather than a page object, native, with no
+    // visibility assertion after it — so it only proves the screen exists in the tree.
     await waitForElementById("aleo-view-key-approve-screen", DEFAULT_TIMEOUT, {
       checkVisibility: false,
     });

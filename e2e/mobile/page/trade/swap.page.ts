@@ -93,6 +93,7 @@ export default class SwapPage extends CommonPage {
 
   @Step("Check swap history feedback form URL")
   async checkSwapHistoryFeedbackFormUrl(expectedUrl: string) {
+    // QAA-1458: container omitted — guesses the scrollable by type.
     await scrollToId(this.swapHistoryFeedbackLink);
     await detoxExpect(getElementById(this.swapHistoryFeedbackLink)).toBeVisible();
     const { value, label } = await getAttributesOfElement(this.swapHistoryFeedbackLink);

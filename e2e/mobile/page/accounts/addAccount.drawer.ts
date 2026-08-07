@@ -57,6 +57,9 @@ export default class AddAccountDrawer extends CommonPage {
 
   @Step("Finish account discovery")
   async finishAccountsDiscovery() {
+    // QAA-1458: the retry here is dead code. retryUntilTimeout only re-runs the callback when it
+    // throws, and waitForElementNotVisible never throws — it returns false. So a Continue button
+    // that stays on screen is treated as success and never re-tapped; only a failing tap retries.
     await retryUntilTimeout(async () => {
       await tapById(this.continueButtonId);
       await waitForElementNotVisible(this.continueButtonId);

@@ -89,6 +89,9 @@ export class PageScroller {
         throw new Error(`Scroll view with id ${scrollViewId} not found or not visible.`);
       }
     }
+    // QAA-1458: callers that omit scrollViewId land here and get whichever scrollable the platform
+    // happens to return first. On a screen with several scrollables that is the wrong one, and the
+    // failure appears as "target not found" rather than "you scrolled the wrong container".
     const type = isAndroid() ? "android.widget.ScrollView" : "RCTEnhancedScrollView";
     return element(by.type(type)).atIndex(0);
   }
@@ -122,6 +125,10 @@ export class PageScroller {
           throw new Error(`Unsupported scroll direction: ${direction}`);
       }
     } catch {
+      // QAA-1458: swallows every scroll error with no logging, then swipes the OPPOSITE way. A
+      // scroll that failed because it hit the edge is answered by moving away from the target, so
+      // the search burns attempts going backwards. "bottom" is worse: the ternary only tests
+      // "down", so it falls through to "down", which is not even an inverse of "bottom".
       const fallbackDirection = isHorizontal
         ? direction === "right"
           ? "left"

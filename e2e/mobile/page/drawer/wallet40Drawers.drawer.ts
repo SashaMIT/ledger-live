@@ -71,6 +71,13 @@ export default class Wallet40DrawersPage {
   }
 
   @Step("Close Wallet 4.0 blocking drawers if visible")
+  // QAA-1458: the tour half of this guard is dead. Both flag presets in featureFlagUtils.ts force
+  // `tour: false, q2Tour: false` and no spec overrides them, so closeWalletV4TourIfVisible can never
+  // find anything — yet it costs an Android-only 1500ms sleep plus wasted probes at all 13 call
+  // sites, and pins 4 hardcoded English strings that break if the copy changes.
+  // NOT dead, contrary to the ticket: the analytics drawer still fires for specs whose fixture omits
+  // `hasSeenAnalyticsOptInPrompt` — marketBanner.spec.ts uses 1AccountBTC1AccountETHReadOnlyFalse,
+  // which does. Deleting this file wholesale would break that spec.
   async closeWallet40BlockingDrawersIfVisible(timeout = VISIBILITY_PROBE_TIMEOUT) {
     // Android can expose the topbar before queued Wallet 4.0 drawers finish mounting.
     if (isAndroid()) await delay(this.wallet40DrawerMountDelayMs);

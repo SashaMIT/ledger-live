@@ -114,6 +114,11 @@ export default class ModularDrawer {
     await tapById(id, 0);
   }
 
+  // QAA-1458: exhausting all 5 swipes returns normally instead of throwing, so "I could not reach
+  // the network item" is reported later by whatever the caller does next — a generic tap or
+  // toBeVisible error naming the item, never the swipe that gave up or the container it used. This
+  // is the call behind the 12 "modular-drawer-network-selection-scrollView not found" errors in CI
+  // run 28436428348.
   private async swipeToNetworkItem(id: string | RegExp, maxAttempts = 5): Promise<void> {
     const scrollView = getElementById(this.networkSelectionScrollViewId);
     for (let attempt = 0; attempt < maxAttempts; attempt++) {

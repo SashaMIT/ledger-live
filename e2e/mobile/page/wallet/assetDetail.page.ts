@@ -102,6 +102,8 @@ export default class AssetDetailPage {
   @Step("Expect Asset Detail page for ticker")
   async expectAssetDetailPageForTicker(ticker: string) {
     const scrollViewId = await this.getScrollViewId();
+    // QAA-1458: 1200px per step upward, unexplained. Used here to get back to the top of the page;
+    // a scroll-to-top would say that outright instead of relying on a step big enough to overshoot.
     await scrollToId(this.marketPriceId, scrollViewId, 1200, "up");
     await waitForElementById(this.marketPriceId);
     await waitForElementById(this.coinOptionsTrailingId);
@@ -132,6 +134,8 @@ export default class AssetDetailPage {
   @Step("Expect Asset Detail market data")
   async expectMarketDataVisible() {
     const scrollViewId = await this.getScrollViewId();
+    // QAA-1458: 1200px per step upward, unexplained. Used here to get back to the top of the page;
+    // a scroll-to-top would say that outright instead of relying on a step big enough to overshoot.
     await scrollToId(this.marketPriceId, scrollViewId, 1200, "up");
     await waitForElementById(this.marketPriceId);
     await detoxExpect(getElementById(this.marketPriceId)).toBeVisible();

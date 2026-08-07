@@ -42,6 +42,8 @@ export default class SettingsGeneralPage {
 
   @Step("Select language")
   async selectLanguage(lang: string) {
+    // QAA-1458: container omitted, and this scrolls a language list by TEXT while the test is
+    // changing the app language — the text it searches for is the thing under test.
     await scrollToText(lang);
     await tapByText(lang);
   }
@@ -76,6 +78,8 @@ export default class SettingsGeneralPage {
   @Step("Change counter value to $0")
   async changeCounterValue(currency: string) {
     await this.clickOnCountervalueSettingsRow();
+    // QAA-1458: 2000px per step, unexplained — the largest in the suite. Steps that big skip past
+    // rows, so a hit depends on where the jumps happen to land.
     await scrollToId(
       this.compactSettingsRowId(currency),
       this.counterValueSettingsFlatListId,

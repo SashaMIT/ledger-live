@@ -66,6 +66,7 @@ export default class AccountPage {
 
   @Step("Go to the account with the name")
   async goToAccountByName(name: string) {
+    // QAA-1458: container omitted — guesses the scrollable by type.
     await scrollToId(this.baseAccountName + name);
     await tapById(this.baseAccountName + name);
   }
@@ -74,6 +75,7 @@ export default class AccountPage {
   async goToAccountById(id: string) {
     const elementId = this.baseAccountRow + id;
     const element = getElementById(elementId);
+    // QAA-1458: container omitted — guesses the scrollable by type.
     await scrollToId(elementId);
     await waitForElement(element);
     await detoxExpect(element).toBeVisible();
@@ -123,7 +125,14 @@ export default class AccountPage {
 
   // The operations history section wraps the whole operations list, so it is
   // taller than the viewport and can never reach the default 75% visibility.
-  // A lower threshold still proves the section scrolled into view.
+  // QAA-1458: lowering the threshold is the wrong lever, and the only site in the suite that does
+  // it. 35% asserts almost nothing — a section can be 35% visible while mostly off-screen — and on
+  // Android the number is meaningless anyway, because `visibility` is getLocalVisibleRect() and
+  // ignores occlusion, so 35% "visible" can be fully covered by an overlay. Worse, it is also
+  // passed as the 6th arg to scrollToId below, so the SEARCH stops as soon as 35% shows, parking
+  // the target half off-screen or under a sticky layer — which is how taps get swallowed.
+  // The fix is to stop targeting a viewport-tall wrapper and target a leaf inside it (a row), which
+  // reaches the default 75% honestly. See portfolio.page.ts checkSectionVisible for that pattern.
   operationHistoryVisibilityPercentage = 35;
 
   @Step("Expect operation history to be visible")
@@ -143,6 +152,11 @@ export default class AccountPage {
   @Step("Scroll to operation history")
   async scrollToTransactions() {
     await waitForElementById(this.accountScreenScrollView);
+    // QAA-1458: three problems stacked. The target is a RegExp matching EVERY operations-history
+    // section, so which one it lands on is undefined. Direction "bottom" is not a direction — the
+    // engine turns it into a single swipe("up","fast") and its error fallback then swipes "down",
+    // which is not an inverse. And the section is a SectionList nested inside another list's data,
+    // so it is not viewport-clipped and its own height is the full content height.
     await scrollToId(
       this.operationHistorySectionRegexp,
       this.accountScreenScrollView,
@@ -154,6 +168,7 @@ export default class AccountPage {
   @Step("Scroll to a Specific SubAccount Row")
   async scrollToSubAccount(subAccountId: string) {
     await waitForElementById(this.accountScreenScrollView);
+    // QAA-1458: 650px per step, unexplained.
     await scrollToId(subAccountId, this.accountScreenScrollView, 650, "down");
   }
 
