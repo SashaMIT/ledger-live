@@ -10,6 +10,19 @@ Ledger Key Ring Protocol layer.
 > [`docs/ledger-sync`](../../docs/ledger-sync/README.md) — notably
 > [TrustchainSDK](../../docs/ledger-sync/02-trustchain-sdk.md).
 
+## Authentication identity provider
+
+`LkrpIdentityProvider` can receive trustchain credentials in three ways:
+
+- `startListening` follows a Redux trustchain slice.
+- `setTrustchainStore` updates the provider directly.
+- `loadTrustchainStore` asynchronously resolves credentials for each authentication,
+  for headless consumers that keep secrets outside Redux.
+
+When both `startListening` and `loadTrustchainStore` are configured, the loader is
+authoritative for authentication. Loader results are passed directly to challenge
+signing and are not retained by the provider.
+
 ## Testing the SDK with recorded scenarios
 
 The SDK is exercised end-to-end through **scenarios** that are recorded once against

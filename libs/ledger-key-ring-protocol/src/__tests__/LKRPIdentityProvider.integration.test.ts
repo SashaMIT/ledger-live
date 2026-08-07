@@ -116,6 +116,65 @@ describe("LkrpIdentityProvider (integration, MSW)", () => {
     );
   });
 
+  it("loads headless credentials for every authentication and gives them precedence", async () => {
+    endpoints.lkrpAuth.mockImplementation(() => HttpResponse.json(AUTHORIZATION_CODE));
+    endpoints.lkrpToken.mockImplementation(() =>
+      HttpResponse.json({ access_token: LKRP_TOKEN, token_type: "Bearer" }),
+    );
+    endpoints.tokenExchange.mockImplementation(() =>
+      HttpResponse.json({ access_token: KEYCLOAK_JWT, token_type: "Bearer" }),
+    );
+
+    const loadedMemberCredentials = initMemberCredentials();
+    const loadTrustchainStore = jest
+      .fn()
+      .mockResolvedValueOnce({
+        trustchain: { rootId: TRUSTCHAIN_ID },
+        memberCredentials: loadedMemberCredentials,
+      })
+      .mockResolvedValueOnce(undefined);
+    const listenerMiddleware = createListenerMiddleware<{ trustchain: TrustchainStore }>();
+    const lkrpIdentityProvider = new LkrpIdentityProvider<{ trustchain: TrustchainStore }>({
+      startListening: listenerMiddleware.startListening,
+      loadTrustchainStore,
+    });
+    const store = configureStore({
+      reducer: {
+        trustchain: (
+          state = getInitialStore(),
+          action: { type: string; payload?: { trustchain?: TrustchainStore } },
+        ) => action.payload?.trustchain ?? state,
+      },
+      middleware: getDefaultMiddleware =>
+        getDefaultMiddleware().prepend(listenerMiddleware.middleware),
+    });
+    const request = {
+      challenge: { tlv: CHALLENGE.tlv, json: CHALLENGE.json },
+      clientId: CLIENT_ID,
+      redirectUri: REDIRECT_URI,
+    };
+
+    store.dispatch(
+      importTrustchainStoreState({ trustchain: null, memberCredentials: MEMBER_CREDENTIALS }),
+    );
+
+    await lkrpIdentityProvider.authenticate(request);
+    expect(await endpoints.lkrpAuth.mock.calls[0][0].request.json()).toEqual(
+      expect.objectContaining({
+        signature: expect.objectContaining({
+          credential: expect.objectContaining({ publicKey: loadedMemberCredentials.pubkey }),
+          attestation: EXPECTED_ATTESTATION,
+        }),
+      }),
+    );
+
+    await expect(lkrpIdentityProvider.authenticate(request)).rejects.toMatchObject({
+      name: "WalletAuthNoCredentialsError",
+    });
+    expect(loadTrustchainStore).toHaveBeenCalledTimes(2);
+    expect(endpoints.lkrpAuth).toHaveBeenCalledTimes(1);
+  });
+
   it("retrieves a Keycloak JWT with PKCE", async () => {
     endpoints.keycloakAuth.mockReturnValue(
       HttpResponse.json({ tlv: CHALLENGE.tlv, json: CHALLENGE.json }),

@@ -17,7 +17,7 @@ import type { MemberCredentials, Trustchain } from "./types";
 import { convertLiveCredentialsToKeyPair, credentialForPubKey, liveAuthentication } from "./utils";
 import { trustchainStoreActionTypePrefix, type TrustchainStore } from "./store";
 
-interface PartialTrustchainStore {
+export interface LkrpIdentityProviderStore {
   trustchain: Pick<Trustchain, "rootId"> | null;
   memberCredentials: MemberCredentials | null;
 }
@@ -28,15 +28,20 @@ interface StateWithTrustchain {
 
 export interface LkrpIdentityProviderOptions<State extends StateWithTrustchain> {
   startListening?: TypedStartListening<State>;
+  loadTrustchainStore?: () => Promise<LkrpIdentityProviderStore | undefined>;
 }
 
 export class LkrpIdentityProvider<
   State extends StateWithTrustchain = StateWithTrustchain,
 > implements IdentityProvider {
   readonly brokerId = "lkrp";
-  private trustchainStore: PartialTrustchainStore | undefined;
+  private trustchainStore: LkrpIdentityProviderStore | undefined;
+  private readonly loadTrustchainStore:
+    | (() => Promise<LkrpIdentityProviderStore | undefined>)
+    | undefined;
 
-  constructor({ startListening }: LkrpIdentityProviderOptions<State> = {}) {
+  constructor({ startListening, loadTrustchainStore }: LkrpIdentityProviderOptions<State> = {}) {
+    this.loadTrustchainStore = loadTrustchainStore;
     startListening?.({
       predicate: action => action.type.startsWith(trustchainStoreActionTypePrefix),
       effect: (_action, listenerApi) => {
@@ -47,11 +52,14 @@ export class LkrpIdentityProvider<
 
   async authenticate(request: IdPAuthParams): Promise<KeycloakToken> {
     const challenge = LkrpIdentityProvider.checkChallenge(request.challenge);
+    const trustchainStore = this.loadTrustchainStore
+      ? await this.loadTrustchainStore()
+      : this.trustchainStore;
     const host = challenge.json.host;
     const api = getApi(`https://${host}`);
 
     const authorizationCode = await api.oidcPostChallengeResponse(
-      await this.signChallenge(challenge),
+      await this.signChallenge(challenge, trustchainStore),
     );
 
     const idPToken = await api.oidcExchangeAuthCode(
@@ -64,29 +72,32 @@ export class LkrpIdentityProvider<
     return api.oidcExchangeToken(idPToken, request.clientId);
   }
 
-  setTrustchainStore(store: PartialTrustchainStore | undefined): void {
+  setTrustchainStore(store: LkrpIdentityProviderStore | undefined): void {
     this.trustchainStore = store;
   }
 
-  private async signChallenge(challenge: LKRPChallenge): Promise<{
+  private async signChallenge(
+    challenge: LKRPChallenge,
+    trustchainStore: LkrpIdentityProviderStore | undefined,
+  ): Promise<{
     challenge: ChallengeJson;
     signature: WeakChallengeSignature;
   }> {
-    if (!this.trustchainStore?.memberCredentials) {
+    if (!trustchainStore?.memberCredentials) {
       throw new WalletAuthNoCredentialsError(this.brokerId);
     }
 
     const data = crypto.from_hex(challenge.tlv);
     const [parsed] = Challenge.fromBytes(data);
     const hash = crypto.hash(parsed.getUnsignedTLV());
-    const keypair = convertLiveCredentialsToKeyPair(this.trustchainStore.memberCredentials);
+    const keypair = convertLiveCredentialsToKeyPair(trustchainStore.memberCredentials);
     return {
       challenge: challenge.json,
       signature: {
-        credential: credentialForPubKey(this.trustchainStore.memberCredentials.pubkey),
+        credential: credentialForPubKey(trustchainStore.memberCredentials.pubkey),
         signature: crypto.to_hex(crypto.sign(hash, keypair)),
-        attestation: this.trustchainStore.trustchain?.rootId
-          ? crypto.to_hex(liveAuthentication(this.trustchainStore.trustchain.rootId))
+        attestation: trustchainStore.trustchain?.rootId
+          ? crypto.to_hex(liveAuthentication(trustchainStore.trustchain.rootId))
           : undefined,
       },
     };
