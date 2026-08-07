@@ -1,5 +1,30 @@
-export * from "./steps/List";
-export * from "./steps/List/web";
+export {
+  createContactsSearchViewModel,
+  createContactsListViewModel,
+  createEmptyContactsListViewModel,
+  createPopulatedContactsListViewModel,
+  useContactsListViewModel,
+  useContactsSearchViewModel,
+  isContactsSearchNoResultsViewModel,
+  isPopulatedContactsListViewModel,
+} from "@features/flow-contacts-list";
+export type {
+  ContactsListViewLabels,
+  ContactsPageViewModel,
+  ContactsSearchNoResultsViewModel,
+  ContactsSearchResultsViewModel,
+  ContactsSearchViewModel,
+  ContactsListItem,
+  ContactsListSection,
+  ContactsListViewModel,
+  EmptyContactsListViewModel,
+  PopulatedContactsListViewModel,
+} from "@features/flow-contacts-list";
+export { ContactsListView } from "./compat/ContactsListView.web";
+export type {
+  ContactsListViewProps,
+  ContactsListViewNativeProps,
+} from "./compat/ContactsListView.types";
 export * from "@features/flow-contacts-add-contact";
 export * from "./steps/EditContact";
 export * from "./steps/EditContact/web";

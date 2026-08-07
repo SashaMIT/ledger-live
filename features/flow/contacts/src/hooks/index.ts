@@ -1,4 +1,4 @@
-export { useContacts } from "@features/platform-contacts";
+export { useContacts, useContactsMeContact } from "@features/platform-contacts";
 export { useContactsEditDeletePorts } from "./useContactsEditDeletePorts";
 export { useContactsAddressDetailActionsPorts } from "./useContactsAddressDetailActionsPorts";
 export type {
@@ -7,4 +7,3 @@ export type {
   CreateMockContactSignerValidationPortOptions,
 } from "../platform/contactSignerValidationPort";
 export { createMockContactSignerValidationPort } from "../platform/contactSignerValidationPort";
-export { useContactsMeContact } from "./useContactsMeContact";
