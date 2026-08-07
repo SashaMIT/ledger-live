@@ -11,8 +11,7 @@ import {
 } from "./schema.mock";
 import type { Contact, ContactAddress } from "./types";
 
-type ContactsWireV1Fixture = {
-  version: 1;
+type ContactsWireFixture = {
   me: { name: Contact["name"]; addresses: ContactAddress[] };
   entries: Array<{
     id: Contact["id"];
@@ -21,8 +20,8 @@ type ContactsWireV1Fixture = {
   }>;
 };
 
-function toWire(contacts: Contact[]): ContactsWireV1Fixture {
-  return contactsSyncModule.diffLocalToDistant(contacts, null).nextState as ContactsWireV1Fixture;
+function toWire(contacts: Contact[]): ContactsWireFixture {
+  return contactsSyncModule.diffLocalToDistant(contacts, null).nextState as ContactsWireFixture;
 }
 
 const populatedContacts = mockPopulatedContacts();
@@ -34,10 +33,13 @@ describeCloudSyncModuleContract("contactsSyncModule contract", contactsSyncModul
 });
 
 describe("ContactsDistantSchema", () => {
-  it("should accept an unknown Contacts payload without invalidating the aggregate", () => {
-    const input = { version: 2, unsupported: true };
+  it("should accept additive fields while requiring the permanent document shape", () => {
+    const input = { ...toWire(mockEmptyContacts()), futureField: true };
 
-    expect(ContactsDistantSchema.parse(input)).toBe(input);
+    expect(ContactsDistantSchema.safeParse(input).success).toBe(true);
+    expect(ContactsDistantSchema.safeParse({ me: { name: "Me", addresses: [] } }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -47,11 +49,11 @@ describe("contactsSyncModule.diffLocalToDistant", () => {
 
     expect(result).toEqual({
       hasChanges: false,
-      nextState: { version: 1, me: { name: "Me", addresses: [] }, entries: [] },
+      nextState: { me: { name: "Me", addresses: [] }, entries: [] },
     });
   });
 
-  it("should publish a versioned document without Me local identifiers", () => {
+  it("should publish a document without Me local identifiers", () => {
     const local = [
       mockMeContactWithAddresses({ name: "Raphael" }),
       mockContactWithMultipleAddresses(),
@@ -60,7 +62,6 @@ describe("contactsSyncModule.diffLocalToDistant", () => {
     expect(contactsSyncModule.diffLocalToDistant(local, null)).toEqual({
       hasChanges: true,
       nextState: {
-        version: 1,
         me: {
           name: "Raphael",
           addresses: [...local[0].addresses].sort((left, right) => left.id.localeCompare(right.id)),
@@ -189,9 +190,8 @@ describe("contactsSyncModule.diffLocalToDistant", () => {
 
   it("should keep an invalid distant payload untouched", () => {
     const invalid = {
-      version: 1,
       me: { name: "Me", addresses: [] },
-      entries: [{ id: "contact-me" }],
+      entries: [{ id: "contact-me", name: "Ada", addresses: [] }],
     };
 
     expect(contactsSyncModule.diffLocalToDistant(populatedContacts, invalid)).toEqual({
@@ -208,7 +208,7 @@ describe("contactsSyncModule.diffLocalToDistant", () => {
 });
 
 describe("contactsSyncModule.resolveIncrementalUpdate", () => {
-  it("should replace every local contact from a valid distant V1 document", async () => {
+  it("should replace every local contact from a valid distant document", async () => {
     const incomingContacts = [
       mockMeContactWithAddresses({ name: "Raphael" }),
       mockContactWithMultipleAddresses({ id: "contact-ada", name: "Ada" }),
@@ -242,13 +242,11 @@ describe("contactsSyncModule.resolveIncrementalUpdate", () => {
     ).resolves.toEqual({ hasChanges: false });
   });
 
-  it("should ignore an unsupported future version, legacy arrays, and invalid complete data", async () => {
+  it("should ignore legacy arrays and invalid complete data", async () => {
     const invalidDistantStates: unknown[] = [
-      { version: 2, me: { name: "Me", addresses: [] }, entries: [] },
       [mockMeContact()],
-      { version: 1, me: { name: "Me" }, entries: [] },
+      { me: { name: "Me" }, entries: [] },
       {
-        version: 1,
         me: { name: "Me", addresses: [] },
         entries: [
           { id: "contact-ada", name: "Ada", addresses: [] },
@@ -267,7 +265,6 @@ describe("contactsSyncModule.resolveIncrementalUpdate", () => {
   it("should ignore a distant state with duplicate address identifiers", async () => {
     const address = mockContactAddress();
     const incoming = {
-      version: 1,
       me: { name: "Me", addresses: [address, address] },
       entries: [],
     };
@@ -279,12 +276,10 @@ describe("contactsSyncModule.resolveIncrementalUpdate", () => {
 
   it("should reject reserved local role fields in the distant document", async () => {
     const rawMeId = {
-      version: 1,
       me: { id: "contact-me", name: "Me", addresses: [] },
       entries: [],
     };
     const rawEntryRole = {
-      version: 1,
       me: { name: "Me", addresses: [] },
       entries: [{ id: "contact-ada", isMe: false, name: "Ada", addresses: [] }],
     };

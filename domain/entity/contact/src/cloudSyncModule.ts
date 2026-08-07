@@ -3,12 +3,10 @@ import { z } from "zod";
 import { ContactAddressSchema, ContactIdSchema, ContactNameSchema, ContactSchema } from "./schema";
 import type { Contact, ContactAddress } from "./types";
 
-const CONTACTS_WIRE_VERSION = 1 as const;
 const LOCAL_ME_CONTACT_ID = ContactIdSchema.parse("contact-me");
 const DEFAULT_ME_CONTACT_NAME = ContactNameSchema.parse("Me");
 
-const ContactsWireV1Schema = z.object({
-  version: z.literal(CONTACTS_WIRE_VERSION),
+export const ContactsDistantSchema = z.object({
   me: z.object({
     name: ContactNameSchema,
     addresses: z.array(ContactAddressSchema),
@@ -22,16 +20,9 @@ const ContactsWireV1Schema = z.object({
   ),
 });
 
-type ContactsWireV1 = z.infer<typeof ContactsWireV1Schema>;
+type ContactsWire = z.infer<typeof ContactsDistantSchema>;
 type ContactsDistantState = unknown;
 type DistantRecord = Readonly<Record<string, unknown>>;
-
-/**
- * This schema intentionally accepts any value. The Wallet Sync aggregate must keep working when
- * one client writes a Contacts format this version does not understand. The module validates V1
- * internally before using a distant state.
- */
-export const ContactsDistantSchema = z.unknown();
 
 function asRecord(value: unknown): DistantRecord | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -53,7 +44,7 @@ function hasUniqueAddressIds(
   return contacts.every(contact => hasUniqueIds(contact.addresses));
 }
 
-function isValidContactsWireV1(value: ContactsWireV1): boolean {
+function isValidContactsWire(value: ContactsWire): boolean {
   return (
     value.entries.every(entry => entry.id !== LOCAL_ME_CONTACT_ID) &&
     hasUniqueIds(value.entries) &&
@@ -61,8 +52,8 @@ function isValidContactsWireV1(value: ContactsWireV1): boolean {
   );
 }
 
-function parseContactsWireV1(value: ContactsDistantState): ContactsWireV1 | null {
-  const result = ContactsWireV1Schema.safeParse(value);
+function parseContactsWire(value: ContactsDistantState): ContactsWire | null {
+  const result = ContactsDistantSchema.safeParse(value);
   const raw = asRecord(value);
   const rawMe = asRecord(raw?.me);
   const rawEntries = Array.isArray(raw?.entries) ? raw.entries : [];
@@ -73,12 +64,12 @@ function parseContactsWireV1(value: ContactsDistantState): ContactsWireV1 | null
       return record !== null && "isMe" in record;
     });
 
-  return result.success && isValidContactsWireV1(result.data) && !hasReservedRoleFields
+  return result.success && isValidContactsWire(result.data) && !hasReservedRoleFields
     ? result.data
     : null;
 }
 
-function toWireV1(localData: readonly Contact[]): ContactsWireV1 | null {
+function toWire(localData: readonly Contact[]): ContactsWire | null {
   const result = z.array(ContactSchema).safeParse(localData);
   if (!result.success) {
     return null;
@@ -95,7 +86,6 @@ function toWireV1(localData: readonly Contact[]): ContactsWireV1 | null {
     .map(({ id, name, addresses }) => ({ id, name, addresses }))
     .sort((left, right) => compareIds(left.id, right.id));
   const wire = {
-    version: CONTACTS_WIRE_VERSION,
     me: {
       name: me.name,
       addresses: [...me.addresses].sort((left, right) => compareIds(left.id, right.id)),
@@ -106,10 +96,10 @@ function toWireV1(localData: readonly Contact[]): ContactsWireV1 | null {
     })),
   };
 
-  return isValidContactsWireV1(wire) ? wire : null;
+  return isValidContactsWire(wire) ? wire : null;
 }
 
-function toLocalContacts(wire: ContactsWireV1): Contact[] {
+function toLocalContacts(wire: ContactsWire): Contact[] {
   return [
     {
       id: LOCAL_ME_CONTACT_ID,
@@ -148,7 +138,7 @@ function sameAddressList(
   );
 }
 
-function sameWireV1(left: ContactsWireV1, right: ContactsWireV1): boolean {
+function sameWire(left: ContactsWire, right: ContactsWire): boolean {
   return (
     left.me.name === right.me.name &&
     sameAddressList(left.me.addresses, right.me.addresses) &&
@@ -165,7 +155,7 @@ function sameWireV1(left: ContactsWireV1, right: ContactsWireV1): boolean {
   );
 }
 
-function isUntouchedLocalState(wire: ContactsWireV1): boolean {
+function isUntouchedLocalState(wire: ContactsWire): boolean {
   return (
     wire.me.name === DEFAULT_ME_CONTACT_NAME &&
     wire.me.addresses.length === 0 &&
@@ -205,15 +195,14 @@ function mergeAddressListExtensions(
 
 function mergeDistantExtensions(
   latestState: ContactsDistantState,
-  localWire: ContactsWireV1,
-): unknown {
+  localWire: ContactsWire,
+): ContactsWire {
   const latest = asRecord(latestState);
   const latestMe = asRecord(latest?.me);
   const latestEntriesById = rawValuesById(latest?.entries);
 
   return {
     ...latest,
-    version: CONTACTS_WIRE_VERSION,
     me: {
       ...latestMe,
       name: localWire.me.name,
@@ -228,11 +217,10 @@ function mergeDistantExtensions(
         addresses: mergeAddressListExtensions(entry.addresses, latestEntry?.addresses),
       };
     }),
-  };
+  } as ContactsWire;
 }
 
-const emptyDistantState: ContactsWireV1 = {
-  version: CONTACTS_WIRE_VERSION,
+const emptyDistantState: ContactsWire = {
   me: { name: DEFAULT_ME_CONTACT_NAME, addresses: [] },
   entries: [],
 };
@@ -246,7 +234,7 @@ export const contactsSyncModule: CloudSyncDataManager<
   schema: ContactsDistantSchema,
 
   diffLocalToDistant(localData, latestState) {
-    const localWire = toWireV1(localData);
+    const localWire = toWire(localData);
     if (localWire === null) {
       return { hasChanges: false as const, nextState: latestState ?? emptyDistantState };
     }
@@ -258,8 +246,8 @@ export const contactsSyncModule: CloudSyncDataManager<
       };
     }
 
-    const latestWire = parseContactsWireV1(latestState);
-    if (latestWire === null || sameWireV1(localWire, latestWire)) {
+    const latestWire = parseContactsWire(latestState);
+    if (latestWire === null || sameWire(localWire, latestWire)) {
       return { hasChanges: false as const, nextState: latestState };
     }
 
@@ -274,13 +262,13 @@ export const contactsSyncModule: CloudSyncDataManager<
       return { hasChanges: false as const };
     }
 
-    const incomingWire = parseContactsWireV1(incomingState);
+    const incomingWire = parseContactsWire(incomingState);
     if (incomingWire === null) {
       return { hasChanges: false as const };
     }
 
-    const localWire = toWireV1(localData);
-    if (localWire !== null && sameWireV1(localWire, incomingWire)) {
+    const localWire = toWire(localData);
+    if (localWire !== null && sameWire(localWire, incomingWire)) {
       return { hasChanges: false as const };
     }
 
