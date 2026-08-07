@@ -22,7 +22,9 @@ without surfacing an error and can reject labels already used by the same contac
 trim surrounding whitespace and normalize Unicode NFC before validation. Duplicate comparison
 ignores casing.
 
-It does not implement persistence, WalletSync, Ledger Sync, device actions, signer payloads, routing, or UI.
+It exposes a Cloud Sync module that reconciles Contacts as a complete distant state. Registering the
+module in Wallet Sync and persisting Contacts alongside its distant version are app-integration
+responsibilities and remain separate from this entity package.
 
 ## Usage
 

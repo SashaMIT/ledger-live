@@ -6,3 +6,4 @@ export * from "./selectors";
 export * from "./errors";
 export * from "./validation";
 export * from "./signerValidation";
+export * from "./cloudSyncModule";
