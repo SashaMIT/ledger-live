@@ -7,7 +7,7 @@ function getSecureHostedLoginUrl(loginUrl: string): string {
   if (url.protocol !== "https:") {
     throw new Error("Unable to start login");
   }
-  return url.toString();
+  return loginUrl;
 }
 
 // Only genuine `Error` messages reach the user. RTK rejections carry internal strings such as the

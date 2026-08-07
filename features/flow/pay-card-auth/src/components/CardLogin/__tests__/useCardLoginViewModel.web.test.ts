@@ -22,14 +22,16 @@ describe("useCardLoginViewModel", () => {
 
   it("should forward the hosted login URL for the default provider", async () => {
     const openHostedLogin = jest.fn().mockResolvedValue(undefined);
-    unwrap.mockResolvedValue({ loginUrl: "https://card.example.com/login" });
+    const loginUrl =
+      "https://card.example.com/login?request=opaque%2Bvalue&redirect_uri=ledgerlive%3A%2F%2Fpaytab";
+    unwrap.mockResolvedValue({ loginUrl });
     const { result } = renderHook(() => useCardLoginViewModel({ openHostedLogin }));
 
     act(() => result.current.onLoginPress());
 
     await waitFor(() => {
       expect(preAuth).toHaveBeenCalledWith({ provider: "baanx" });
-      expect(openHostedLogin).toHaveBeenCalledWith("https://card.example.com/login");
+      expect(openHostedLogin).toHaveBeenCalledWith(loginUrl);
     });
   });
 
