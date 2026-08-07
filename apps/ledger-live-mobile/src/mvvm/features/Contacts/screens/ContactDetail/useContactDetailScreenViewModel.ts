@@ -13,6 +13,7 @@ import {
   type ContactDetailViewProps,
   type ContactsLedgerSyncIntroduction,
   type ContactsLedgerSyncIntroductionContentProps,
+  isContactsLedgerSyncActivationRequired,
   resolveEligibleAddressCurrencyIds,
   useAddAddressFlowViewModel,
   useContactAddressDetailDialog,
@@ -170,7 +171,7 @@ export function useContactDetailScreenViewModel(): ContactDetailScreenViewModel 
     setIsLedgerSyncIntroductionOpen(false);
   }, [dismissPendingIntent]);
   useEffect(() => {
-    if (ledgerSyncStatus !== "inactive") {
+    if (!isContactsLedgerSyncActivationRequired(ledgerSyncStatus)) {
       dismissPendingIntent();
       setIsLedgerSyncIntroductionOpen(false);
     }
@@ -282,7 +283,8 @@ export function useContactDetailScreenViewModel(): ContactDetailScreenViewModel 
     },
     editDeleteFlow,
     ledgerSyncIntroduction: {
-      isOpen: ledgerSyncStatus === "inactive" && isLedgerSyncIntroductionOpen,
+      isOpen:
+        isContactsLedgerSyncActivationRequired(ledgerSyncStatus) && isLedgerSyncIntroductionOpen,
       description: t("contacts.ledgerSyncIntroduction.description"),
       dismissLabel: t("contacts.ledgerSyncIntroduction.dismiss"),
       onDismiss: onDismissLedgerSyncIntroduction,

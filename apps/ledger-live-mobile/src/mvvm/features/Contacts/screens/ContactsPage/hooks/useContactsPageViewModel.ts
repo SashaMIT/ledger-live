@@ -1,5 +1,6 @@
 import {
   CONTACTS_FEATURE_INTRODUCTION_HIGHLIGHTS,
+  isContactsLedgerSyncActivationRequired,
   type ContactsListViewLabels,
   type ContactsListViewNativeProps,
   resolveContactsLedgerSyncIntroductionOpen,
@@ -94,7 +95,7 @@ export function useContactsPageViewModel(): ContactsPageViewModel {
   }, [navigation]);
 
   useEffect(() => {
-    if (ledgerSyncStatus !== "inactive") {
+    if (!isContactsLedgerSyncActivationRequired(ledgerSyncStatus)) {
       dismissPendingIntent();
       setIsLedgerSyncIntroductionDismissed(false);
     }

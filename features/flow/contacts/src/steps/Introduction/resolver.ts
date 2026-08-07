@@ -1,4 +1,7 @@
-import type { ContactsLedgerSyncStatus } from "../../ledgerSync";
+import {
+  isContactsLedgerSyncActivationRequired,
+  type ContactsLedgerSyncStatus,
+} from "../../ledgerSync";
 
 export type ContactsFeatureIntroductionRequestInput = Readonly<{
   isContactsEntryAvailable: boolean;
@@ -24,5 +27,8 @@ export function resolveContactsLedgerSyncIntroductionOpen(
     return false;
   }
 
-  return input.ledgerSyncStatus === "inactive" && !input.isLedgerSyncIntroductionDismissed;
+  return (
+    isContactsLedgerSyncActivationRequired(input.ledgerSyncStatus) &&
+    !input.isLedgerSyncIntroductionDismissed
+  );
 }

@@ -3,6 +3,7 @@ import { ContactDetailView } from "../Detail/ContactDetailView.web";
 import { ContactsLedgerSyncIntroductionDialog } from "../Introduction/LedgerSync/ContactsLedgerSyncIntroductionDialog.web";
 import { ContactsFeatureIntroductionDialog } from "../Introduction/Feature/ContactsFeatureIntroductionDialog.web";
 import type { ContactsListViewProps } from "./types";
+import { isContactsLedgerSyncActivationRequired } from "../../ledgerSync";
 import { ContactsLedgerSyncLoadingPane } from "./components/LedgerSyncLoadingPane/ContactsLedgerSyncLoadingPane.web";
 import { ContactsList } from "./components/ContactsList/ContactsList.web";
 import { ContactsPageLayout } from "./components/PageLayout/ContactsPageLayout.web";
@@ -25,7 +26,8 @@ function renderContactsDetailPane(
 export function ContactsListView(props: ContactsListViewProps): React.ReactNode {
   const isLedgerSyncChecking = props.ledgerSyncStatus === "checking";
   const isLedgerSyncIntroductionOpen =
-    props.ledgerSyncStatus === "inactive" && props.ledgerSyncIntroduction.isOpen;
+    isContactsLedgerSyncActivationRequired(props.ledgerSyncStatus) &&
+    props.ledgerSyncIntroduction.isOpen;
   const contactsList = <ContactsList {...props} />;
 
   return (

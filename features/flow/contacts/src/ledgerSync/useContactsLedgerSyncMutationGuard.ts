@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { ContactId } from "@domain/entity-contact";
+import { isContactsLedgerSyncActivationRequired } from "./isContactsLedgerSyncActivationRequired";
 import type { ContactsLedgerSyncStatus } from "./types";
 
 export type ContactsLedgerSyncMutationIntent =
@@ -9,8 +10,7 @@ export type ContactsLedgerSyncMutationIntent =
 export type ContactsLedgerSyncMutationRequest =
   | Readonly<{ status: "allowed"; intent: ContactsLedgerSyncMutationIntent }>
   | Readonly<{ status: "blocked"; intent: ContactsLedgerSyncMutationIntent }>
-  | Readonly<{ status: "checking" }>
-  | Readonly<{ status: "unavailable" }>;
+  | Readonly<{ status: "checking" }>;
 
 export function useContactsLedgerSyncMutationGuard() {
   const [pendingIntent, setPendingIntent] = useState<ContactsLedgerSyncMutationIntent>();
@@ -24,18 +24,13 @@ export function useContactsLedgerSyncMutationGuard() {
         return { status: "allowed", intent };
       }
 
-      if (ledgerSyncStatus === "checking") {
-        setPendingIntent(undefined);
-        return { status: "checking" };
+      if (isContactsLedgerSyncActivationRequired(ledgerSyncStatus)) {
+        setPendingIntent(intent);
+        return { status: "blocked", intent };
       }
 
-      if (ledgerSyncStatus === "unavailable") {
-        setPendingIntent(undefined);
-        return { status: "unavailable" };
-      }
-
-      setPendingIntent(intent);
-      return { status: "blocked", intent };
+      setPendingIntent(undefined);
+      return { status: "checking" };
     },
     [],
   );

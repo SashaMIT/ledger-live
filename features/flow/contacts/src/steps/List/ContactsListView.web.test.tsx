@@ -211,26 +211,29 @@ describe("ContactsPage", () => {
     expect(onDeferFeatureIntroduction).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the Ledger Sync introduction over the Contacts page and dismisses it", () => {
-    const onDismissIntroduction = jest.fn();
+  it.each(["inactive", "unavailable"] as const)(
+    "shows the Ledger Sync introduction over the Contacts page while sync is %s",
+    ledgerSyncStatus => {
+      const onDismissIntroduction = jest.fn();
 
-    renderContactsPage({
-      ledgerSyncStatus: "inactive",
-      isIntroductionOpen: true,
-      onDismissIntroduction,
-    });
+      renderContactsPage({
+        ledgerSyncStatus,
+        isIntroductionOpen: true,
+        onDismissIntroduction,
+      });
 
-    expect(screen.getByTestId("contacts-list")).toBeVisible();
-    expect(
-      screen.getByText(
-        "Your contacts are end-to-end encrypted with your Ledger and synced across your devices, only you can unlock them.",
-      ),
-    ).toBeVisible();
+      expect(screen.getByTestId("contacts-list")).toBeVisible();
+      expect(
+        screen.getByText(
+          "Your contacts are end-to-end encrypted with your Ledger and synced across your devices, only you can unlock them.",
+        ),
+      ).toBeVisible();
 
-    fireEvent.click(screen.getByText("Got it"));
+      fireEvent.click(screen.getByText("Got it"));
 
-    expect(onDismissIntroduction).toHaveBeenCalledTimes(1);
-  });
+      expect(onDismissIntroduction).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("updates the search input and delegates query changes", () => {
     const onSearchInputChange = jest.fn();
